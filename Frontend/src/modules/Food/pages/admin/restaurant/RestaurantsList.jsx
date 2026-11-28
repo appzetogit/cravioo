@@ -183,6 +183,8 @@ export default function RestaurantsList() {
   }, [currentUser, resolvedPermissions])
   const [searchQuery, setSearchQuery] = useState("")
   const [restaurants, setRestaurants] = useState([])
+  const [selectedIds, setSelectedIds] = useState(new Set())
+  const [isBulkUpdating, setIsBulkUpdating] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [selectedRestaurant, setSelectedRestaurant] = useState(null)
@@ -470,6 +472,31 @@ export default function RestaurantsList() {
 
     return result
   }, [restaurants, searchQuery, filters, sortConfig])
+
+  const visibleIds = useMemo(() => filteredRestaurants.map(r => r._id || r.id), [filteredRestaurants])
+  const isAllSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.has(id))
+  const isIndeterminate = !isAllSelected && visibleIds.some(id => selectedIds.has(id))
+
+  // Drop ids that no longer match the current filtered view (e.g. after a search/filter change).
+  useEffect(() => {
+    setSelectedIds(prev => {
+      const visibleSet = new Set(visibleIds)
+      const next = new Set([...prev].filter(id => visibleSet.has(id)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [visibleIds])
+
+  const toggleSelectAll = () => {
+    setSelectedIds(isAllSelected ? new Set() : new Set(visibleIds))
+  }
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id); else next.add(id)
+      return next
+    })
+  }
 
   const handleSort = (key) => {
     let direction = "asc"
@@ -1511,6 +1538,34 @@ export default function RestaurantsList() {
     }
   }
 
+  const handleBulkForceOffline = async (forceOffline) => {
+    if (!canEdit) {
+      toast.error("Permission denied")
+      return
+    }
+    const targets = restaurants.filter(r => selectedIds.has(r._id || r.id) && Boolean(r.adminForcedOffline) !== forceOffline)
+    if (targets.length === 0) return
+    setIsBulkUpdating(true)
+    try {
+      const results = await Promise.allSettled(
+        targets.map(r => adminAPI.toggleRestaurantAdminOnlineStatus(r._id || r.id, forceOffline))
+      )
+      const successIds = new Set(
+        targets.filter((_, idx) => results[idx].status === "fulfilled").map(r => r._id || r.id)
+      )
+      setRestaurants(prev =>
+        prev.map(r => (successIds.has(r._id || r.id) ? { ...r, adminForcedOffline: forceOffline } : r))
+      )
+      const successCount = successIds.size
+      const failCount = targets.length - successCount
+      if (successCount > 0) toast.success(`${successCount} restaurant(s) forced ${forceOffline ? 'OFFLINE' : 'back ONLINE'}`)
+      if (failCount > 0) toast.error(`Failed to update ${failCount} restaurant(s)`)
+      setSelectedIds(new Set())
+    } finally {
+      setIsBulkUpdating(false)
+    }
+  }
+
   const handleToggleGstApplicable = async (restaurant) => {
     if (!canEdit) {
       toast.error("Permission denied")
@@ -1701,6 +1756,38 @@ export default function RestaurantsList() {
             </div>
           </div>
 
+          {canEdit && selectedIds.size > 0 && (
+            <div className="flex items-center justify-between gap-3 mb-4 px-4 py-3 rounded-lg bg-blue-50 border border-blue-200">
+              <span className="text-sm font-medium text-blue-900">{selectedIds.size} restaurant(s) selected</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isBulkUpdating}
+                  onClick={() => handleBulkForceOffline(true)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 transition-all"
+                >
+                  Force Offline Selected
+                </button>
+                <button
+                  type="button"
+                  disabled={isBulkUpdating}
+                  onClick={() => handleBulkForceOffline(false)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 transition-all"
+                >
+                  Bring Online Selected
+                </button>
+                <button
+                  type="button"
+                  disabled={isBulkUpdating}
+                  onClick={() => setSelectedIds(new Set())}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-50 transition-all"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Table */}
           <div className="overflow-x-auto">
             {loading ? (
@@ -1724,6 +1811,17 @@ export default function RestaurantsList() {
               <table className="w-full">
                 <thead className="bg-slate-50 border-b border-slate-200">
                   <tr>
+                    {canEdit && (
+                      <th className="px-4 py-4 text-left w-10">
+                        <input
+                          type="checkbox"
+                          checked={isAllSelected}
+                          ref={(el) => { if (el) el.indeterminate = isIndeterminate }}
+                          onChange={toggleSelectAll}
+                          className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        />
+                      </th>
+                    )}
                     <th
                       className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors"
                       onClick={() => handleSort('sl')}
@@ -1780,7 +1878,7 @@ export default function RestaurantsList() {
                 <tbody className="bg-white divide-y divide-slate-100">
                   {filteredRestaurants.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-6 py-20 text-center">
+                      <td colSpan={canEdit ? 8 : 7} className="px-6 py-20 text-center">
                         <div className="flex flex-col items-center justify-center">
                           <p className="text-lg font-semibold text-slate-700 mb-1">No Data Found</p>
                           <p className="text-sm text-slate-500">No restaurants match your search</p>
@@ -1793,6 +1891,16 @@ export default function RestaurantsList() {
                         key={restaurant.id}
                         className="hover:bg-slate-50 transition-colors"
                       >
+                        {canEdit && (
+                          <td className="px-4 py-4 whitespace-nowrap">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(restaurant._id || restaurant.id)}
+                              onChange={() => toggleSelectOne(restaurant._id || restaurant.id)}
+                              className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                          </td>
+                        )}
                         <td className="px-6 py-4 whitespace-nowrap">
                           <span className="text-sm font-medium text-slate-700">{index + 1}</span>
                         </td>
