@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import { Eye, Printer, ArrowUpDown, Loader2, Check, X, Trash2, Bike } from "lucide-react"
 import { canAdminAssignDriver } from "./AssignDriverDialog"
 
@@ -56,7 +56,51 @@ export default function OrdersTable({
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 10
   const totalPages = Math.ceil(orders.length / itemsPerPage)
-  
+
+  // Top scrollbar mirrors the table's own horizontal scroll, so wide tables can be
+  // scrolled from above the rows instead of only via the browser's bottom scrollbar.
+  const topScrollRef = useRef(null)
+  const tableScrollRef = useRef(null)
+  const topScrollSpacerRef = useRef(null)
+  const syncingRef = useRef(false)
+
+  useEffect(() => {
+    const topEl = topScrollRef.current
+    const tableEl = tableScrollRef.current
+    const spacerEl = topScrollSpacerRef.current
+    if (!topEl || !tableEl || !spacerEl) return
+
+    const syncSpacerWidth = () => {
+      spacerEl.style.width = `${tableEl.scrollWidth}px`
+    }
+    syncSpacerWidth()
+
+    const onTopScroll = () => {
+      if (syncingRef.current) return
+      syncingRef.current = true
+      tableEl.scrollLeft = topEl.scrollLeft
+      syncingRef.current = false
+    }
+    const onTableScroll = () => {
+      if (syncingRef.current) return
+      syncingRef.current = true
+      topEl.scrollLeft = tableEl.scrollLeft
+      syncingRef.current = false
+    }
+
+    topEl.addEventListener("scroll", onTopScroll)
+    tableEl.addEventListener("scroll", onTableScroll)
+
+    const resizeObserver = new ResizeObserver(syncSpacerWidth)
+    resizeObserver.observe(tableEl)
+
+    return () => {
+      topEl.removeEventListener("scroll", onTopScroll)
+      tableEl.removeEventListener("scroll", onTableScroll)
+      resizeObserver.disconnect()
+    }
+  }, [orders])
+
   // Reset to page 1 when orders change
   useEffect(() => {
     setCurrentPage(1)
@@ -91,7 +135,10 @@ export default function OrdersTable({
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden w-full max-w-full">
-      <div className="overflow-x-auto">
+      <div ref={topScrollRef} className="overflow-x-auto overflow-y-hidden">
+        <div ref={topScrollSpacerRef} className="h-px" />
+      </div>
+      <div ref={tableScrollRef} className="overflow-x-auto">
         <table className="w-full min-w-full">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
