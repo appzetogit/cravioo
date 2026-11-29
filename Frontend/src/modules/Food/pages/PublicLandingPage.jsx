@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { motion, useScroll, useTransform } from "framer-motion"
+import { motion, useScroll, useTransform, useMotionValue, useSpring } from "framer-motion"
 import {
   Utensils, Truck, Store, Shield, Clock, Heart, Star, Zap, CheckCircle2,
   MapPin, Wallet, ThumbsUp, Award, Smile, Package,
@@ -40,6 +40,85 @@ const Reveal = ({ children, variants = fadeUp, delay = 0, once = true, amount = 
   <motion.div initial="hidden" whileInView="show" viewport={{ once, amount }} variants={variants} custom={delay} className={className}>
     {children}
   </motion.div>
+)
+
+/** Floating blob: slow, continuous drift + pulse — gives the background life instead of sitting static. */
+const FloatingBlob = ({ className, color, size = 450, duration = 12, delay = 0 }) => (
+  <motion.div
+    className={`absolute rounded-full blur-[110px] pointer-events-none ${className}`}
+    style={{ width: size, height: size, backgroundColor: color }}
+    animate={{
+      x: [0, 40, -20, 0],
+      y: [0, -30, 20, 0],
+      scale: [1, 1.15, 0.95, 1],
+    }}
+    transition={{ duration, delay, repeat: Infinity, ease: "easeInOut" }}
+  />
+)
+
+/** Card that tilts toward the cursor in 3D and lifts on hover — the signature premium-SaaS interaction. */
+const TiltCard = ({ children, className, glowColor }) => {
+  const ref = useRef(null)
+  const rotateX = useSpring(useMotionValue(0), { stiffness: 220, damping: 18 })
+  const rotateY = useSpring(useMotionValue(0), { stiffness: 220, damping: 18 })
+  const [glow, setGlow] = useState({ x: 50, y: 50, active: false })
+
+  const handleMouseMove = (e) => {
+    const rect = ref.current?.getBoundingClientRect()
+    if (!rect) return
+    const px = (e.clientX - rect.left) / rect.width
+    const py = (e.clientY - rect.top) / rect.height
+    rotateY.set((px - 0.5) * 14)
+    rotateX.set((0.5 - py) * 14)
+    setGlow({ x: px * 100, y: py * 100, active: true })
+  }
+
+  const handleMouseLeave = () => {
+    rotateX.set(0)
+    rotateY.set(0)
+    setGlow((g) => ({ ...g, active: false }))
+  }
+
+  return (
+    <motion.div
+      ref={ref}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      style={{ rotateX, rotateY, transformStyle: "preserve-3d", transformPerspective: 900 }}
+      whileHover={{ y: -10, scale: 1.02 }}
+      transition={{ type: "spring", stiffness: 300, damping: 22 }}
+      className={`relative overflow-hidden ${className}`}
+    >
+      {glowColor && (
+        <div
+          className="absolute inset-0 pointer-events-none transition-opacity duration-300"
+          style={{
+            opacity: glow.active ? 1 : 0,
+            background: `radial-gradient(400px circle at ${glow.x}% ${glow.y}%, ${glowColor}2a, transparent 70%)`,
+          }}
+        />
+      )}
+      {children}
+    </motion.div>
+  )
+}
+
+/** Splits a heading into words and reveals them in sequence — reads as motion, not a static block of text. */
+const WordReveal = ({ text, className, style, delay = 0 }) => (
+  <h1 className={className} style={style}>
+    {String(text || "").split(" ").map((word, idx) => (
+      <span key={idx} className="inline-block overflow-hidden align-top mr-[0.28em]">
+        <motion.span
+          className="inline-block"
+          initial={{ y: "110%" }}
+          animate={{ y: "0%" }}
+          transition={{ duration: 0.7, delay: delay + idx * 0.06, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {word}
+        </motion.span>
+      </span>
+    ))}
+  </h1>
 )
 
 function FaqItem({ item, isOpen, onToggle, secondaryColor }) {
@@ -159,8 +238,8 @@ export default function PublicLandingPage() {
 
       {/* Hero */}
       <section className="relative pt-16 sm:pt-24 pb-28 overflow-hidden">
-        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] rounded-full blur-[120px] opacity-[0.18] pointer-events-none" style={{ backgroundColor: primaryColor }} />
-        <div className="absolute bottom-[-20%] right-[-5%] w-[400px] h-[400px] rounded-full blur-[120px] opacity-[0.12] pointer-events-none" style={{ backgroundColor: primaryColor }} />
+        <FloatingBlob className="top-[-10%] left-[-10%] opacity-[0.18]" color={primaryColor} size={500} duration={14} />
+        <FloatingBlob className="bottom-[-20%] right-[-5%] opacity-[0.12]" color={primaryColor} size={400} duration={18} delay={2} />
 
         <div className="max-w-7xl mx-auto px-5 sm:px-8 grid lg:grid-cols-2 gap-16 items-center relative">
           <motion.div initial="hidden" animate="show" variants={fadeUp} className="relative z-10">
@@ -177,20 +256,24 @@ export default function PublicLandingPage() {
                 {page.hero.badge}
               </motion.span>
             )}
-            <h1 className="text-[2.75rem] sm:text-6xl lg:text-[4rem] font-black tracking-tight leading-[1.04]" style={{ color: secondaryColor }}>
-              {page.hero?.heading || "Delicious food, delivered fast"}
-            </h1>
+            <WordReveal
+              text={page.hero?.heading || "Delicious food, delivered fast"}
+              className="text-[2.75rem] sm:text-6xl lg:text-[4rem] font-black tracking-tight leading-[1.04]"
+              style={{ color: secondaryColor }}
+              delay={0.1}
+            />
             <p className="mt-6 text-lg sm:text-xl text-slate-500 max-w-xl leading-relaxed">
               {page.hero?.subheading}
             </p>
             <motion.div className="mt-9 flex flex-wrap items-center gap-4" initial="hidden" animate="show" variants={fadeUp} custom={0.15}>
               <a
                 href={userLogin}
-                className="group px-8 py-4 rounded-full text-base font-bold text-white shadow-2xl transition-all hover:scale-105 active:scale-95 flex items-center gap-2"
+                className="group relative overflow-hidden px-8 py-4 rounded-full text-base font-bold text-white shadow-2xl transition-all hover:scale-105 active:scale-95 flex items-center gap-2"
                 style={{ backgroundColor: primaryColor, boxShadow: `0 20px 50px -15px ${primaryColor}99` }}
               >
-                {page.hero?.primaryCtaLabel || "Order Now"}
-                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-out bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+                <span className="relative">{page.hero?.primaryCtaLabel || "Order Now"}</span>
+                <ArrowRight className="relative w-4 h-4 transition-transform group-hover:translate-x-1" />
               </a>
               <a
                 href={restaurantLogin}
@@ -235,10 +318,16 @@ export default function PublicLandingPage() {
             transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
             className="relative z-10"
           >
-            <div className="relative">
-              <div
-                className="absolute inset-0 rounded-[2.5rem] rotate-3 opacity-20"
+            <motion.div
+              className="relative"
+              animate={{ y: [0, -14, 0] }}
+              transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
+            >
+              <motion.div
+                className="absolute inset-0 rounded-[2.5rem] opacity-20"
                 style={{ background: `linear-gradient(135deg, ${primaryColor}, transparent)` }}
+                animate={{ rotate: [3, 6, 3] }}
+                transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
               />
               {page.hero?.image?.url ? (
                 <img src={page.hero.image.url} alt={page.hero?.heading} className="relative w-full rounded-[2.5rem] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.25)] object-cover aspect-[4/3]" />
@@ -247,11 +336,15 @@ export default function PublicLandingPage() {
                   <Utensils className="w-28 h-28" style={{ color: primaryColor }} />
                 </div>
               )}
-            </div>
+            </motion.div>
             <motion.div
               initial={{ opacity: 0, y: 20, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ delay: 0.6, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+              animate={{ opacity: 1, y: [0, -8, 0], scale: 1 }}
+              transition={{
+                opacity: { delay: 0.6, duration: 0.6 },
+                scale: { delay: 0.6, duration: 0.6 },
+                y: { delay: 1.2, duration: 4, repeat: Infinity, ease: "easeInOut" },
+              }}
               className="absolute -bottom-7 -left-7 bg-white rounded-2xl shadow-2xl px-5 py-4 flex items-center gap-3 border border-slate-100"
             >
               <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${primaryColor}15` }}>
@@ -264,8 +357,12 @@ export default function PublicLandingPage() {
             </motion.div>
             <motion.div
               initial={{ opacity: 0, y: -20, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ delay: 0.75, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+              animate={{ opacity: 1, y: [0, 8, 0], scale: 1 }}
+              transition={{
+                opacity: { delay: 0.75, duration: 0.6 },
+                scale: { delay: 0.75, duration: 0.6 },
+                y: { delay: 1.4, duration: 4.5, repeat: Infinity, ease: "easeInOut" },
+              }}
               className="absolute -top-6 -right-6 bg-white rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-2.5 border border-slate-100"
             >
               <div className="flex -space-x-1.5">
@@ -331,13 +428,18 @@ export default function PublicLandingPage() {
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {features.map((feature, idx) => (
                 <Reveal key={idx} delay={idx * 0.1}>
-                  <div className="h-full bg-white rounded-3xl p-7 border border-slate-100 shadow-[0_2px_20px_-8px_rgba(0,0,0,0.08)] hover:shadow-[0_20px_50px_-15px_rgba(0,0,0,0.18)] hover:-translate-y-2 transition-all duration-400">
-                    <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-5" style={{ backgroundColor: `${primaryColor}15` }}>
+                  <TiltCard glowColor={primaryColor} className="h-full bg-white rounded-3xl p-7 border border-slate-100 shadow-[0_2px_20px_-8px_rgba(0,0,0,0.08)] hover:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.2)] transition-shadow duration-400">
+                    <motion.div
+                      className="w-14 h-14 rounded-2xl flex items-center justify-center mb-5"
+                      style={{ backgroundColor: `${primaryColor}15` }}
+                      whileHover={{ scale: 1.15, rotate: 8 }}
+                      transition={{ type: "spring", stiffness: 300, damping: 15 }}
+                    >
                       <Icon name={feature.icon} className="w-7 h-7" style={{ color: primaryColor }} />
-                    </div>
+                    </motion.div>
                     <h3 className="font-bold text-lg mb-2" style={{ color: secondaryColor }}>{feature.title}</h3>
                     <p className="text-sm text-slate-500 leading-relaxed">{feature.description}</p>
-                  </div>
+                  </TiltCard>
                 </Reveal>
               ))}
             </div>
@@ -348,7 +450,7 @@ export default function PublicLandingPage() {
       {/* Stats banner */}
       {stats.length > 0 && (
         <section className="py-20 relative overflow-hidden" style={{ backgroundColor: secondaryColor }}>
-          <div className="absolute top-0 left-1/4 w-72 h-72 rounded-full blur-[100px] opacity-20" style={{ backgroundColor: primaryColor }} />
+          <FloatingBlob className="top-0 left-1/4 opacity-20" color={primaryColor} size={288} duration={10} />
           <div className="max-w-6xl mx-auto px-5 sm:px-8 grid grid-cols-2 sm:grid-cols-4 gap-8 text-center relative">
             {stats.map((stat, idx) => (
               <Reveal key={idx} delay={idx * 0.1} amount={0.5}>
@@ -370,28 +472,38 @@ export default function PublicLandingPage() {
               {page.gallery?.subheading && <p className="text-slate-500 mt-4 text-lg">{page.gallery.subheading}</p>}
             </Reveal>
           </div>
-          <div className="flex gap-6 px-5 sm:px-8 overflow-x-auto pb-4 snap-x snap-mandatory scrollbar-hide max-w-7xl mx-auto">
-            {galleryItems.map((item, idx) => (
-              <Reveal key={idx} variants={scaleIn} delay={idx * 0.08} className="shrink-0 snap-start w-60 sm:w-72">
-                <div className="rounded-[1.75rem] overflow-hidden shadow-[0_10px_40px_-10px_rgba(0,0,0,0.15)] group cursor-pointer relative">
-                  <div className="aspect-[4/5] overflow-hidden">
-                    {item.image?.url ? (
-                      <img src={item.image.url} alt={item.caption} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center" style={{ backgroundColor: `${primaryColor}22` }}>
-                        <Utensils className="w-12 h-12" style={{ color: primaryColor }} />
+          <div className="group/marquee relative max-w-7xl mx-auto [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]">
+            <div
+              className="flex gap-6 w-max animate-marquee group-hover/marquee:[animation-play-state:paused]"
+              style={{ "--marquee-duration": `${Math.max(galleryItems.length * 4, 18)}s` }}
+            >
+              {[...galleryItems, ...galleryItems].map((item, idx) => (
+                <motion.div
+                  key={idx}
+                  whileHover={{ y: -10, scale: 1.04 }}
+                  transition={{ type: "spring", stiffness: 300, damping: 20 }}
+                  className="shrink-0 w-60 sm:w-72"
+                >
+                  <div className="rounded-[1.75rem] overflow-hidden shadow-[0_10px_40px_-10px_rgba(0,0,0,0.15)] hover:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.3)] transition-shadow duration-400 group cursor-pointer relative">
+                    <div className="aspect-[4/5] overflow-hidden">
+                      {item.image?.url ? (
+                        <img src={item.image.url} alt={item.caption} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center" style={{ backgroundColor: `${primaryColor}22` }}>
+                          <Utensils className="w-12 h-12" style={{ color: primaryColor }} />
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-transparent" />
+                    </div>
+                    {item.caption && (
+                      <div className="absolute bottom-0 left-0 right-0 p-4">
+                        <p className="text-sm font-bold text-white">{item.caption}</p>
                       </div>
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-transparent" />
                   </div>
-                  {item.caption && (
-                    <div className="absolute bottom-0 left-0 right-0 p-4">
-                      <p className="text-sm font-bold text-white">{item.caption}</p>
-                    </div>
-                  )}
-                </div>
-              </Reveal>
-            ))}
+                </motion.div>
+              ))}
+            </div>
           </div>
         </section>
       )}
@@ -407,7 +519,7 @@ export default function PublicLandingPage() {
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {testimonials.map((t, idx) => (
                 <Reveal key={idx} delay={idx * 0.1}>
-                  <div className="h-full bg-white rounded-3xl p-7 border border-slate-100 shadow-[0_2px_20px_-8px_rgba(0,0,0,0.06)] hover:shadow-[0_20px_50px_-15px_rgba(0,0,0,0.15)] transition-all duration-400 flex flex-col">
+                  <TiltCard glowColor={primaryColor} className="h-full bg-white rounded-3xl p-7 border border-slate-100 shadow-[0_2px_20px_-8px_rgba(0,0,0,0.06)] hover:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.18)] transition-shadow duration-400 flex flex-col">
                     <Quote className="w-9 h-9 mb-4" style={{ color: `${primaryColor}45` }} />
                     <p className="text-slate-600 leading-relaxed flex-1">{t.quote}</p>
                     <div className="flex items-center gap-3 mt-6 pt-6 border-t border-slate-100">
@@ -428,7 +540,7 @@ export default function PublicLandingPage() {
                         ))}
                       </div>
                     </div>
-                  </div>
+                  </TiltCard>
                 </Reveal>
               ))}
             </div>
@@ -439,8 +551,8 @@ export default function PublicLandingPage() {
       {/* App download banner */}
       {(page.appDownloadBanner?.heading || hasAppLinks) && (
         <section className="py-24 sm:py-32 relative overflow-hidden" style={{ backgroundColor: secondaryColor }}>
-          <div className="absolute -bottom-40 -right-40 w-[450px] h-[450px] rounded-full blur-[120px] opacity-25 pointer-events-none" style={{ backgroundColor: primaryColor }} />
-          <div className="absolute -top-20 -left-20 w-72 h-72 rounded-full blur-[100px] opacity-10 pointer-events-none" style={{ backgroundColor: primaryColor }} />
+          <FloatingBlob className="-bottom-40 -right-40 opacity-25" color={primaryColor} size={450} duration={16} />
+          <FloatingBlob className="-top-20 -left-20 opacity-10" color={primaryColor} size={288} duration={13} delay={1.5} />
           <div className="max-w-6xl mx-auto px-5 sm:px-8 grid md:grid-cols-2 gap-12 items-center relative z-10">
             <Reveal>
               <span className="text-xs font-black tracking-[0.2em] uppercase" style={{ color: primaryColor }}>Mobile app</span>

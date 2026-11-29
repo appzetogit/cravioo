@@ -295,6 +295,11 @@
     will-change: transform;
   }
 
+  .animate-marquee {
+    animation: scroll var(--marquee-duration, 18s) linear infinite;
+    will-change: transform;
+  }
+
   @keyframes hero-marquee {
     0% { transform: translateX(0); }
     100% { transform: translateX(-50%); }
