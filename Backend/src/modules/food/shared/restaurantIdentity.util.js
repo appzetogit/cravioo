@@ -125,6 +125,12 @@ export function toNormalizedFoodRestaurantSource(restaurant) {
     commissionPercentage: resolveRestaurantCommissionPercentage(
       restaurant.commissionPercentage,
     ),
+    /**
+     * Kept so isUserCommissionRestaurant()/applyUserCommissionMarkup() give the same
+     * answer whether they're called with this normalized object or the raw restaurant
+     * doc — those helpers read `.pricingModel` directly, not the derived flag below.
+     */
+    pricingModel: restaurant.pricingModel,
     /** True when this restaurant is on the user-commission model — see commission.constants.js */
     isUserCommissionRestaurant: isUserCommissionRestaurant(restaurant),
     userCommissionPercentage: resolveUserCommissionPercentage(restaurant.userCommissionPercentage),
