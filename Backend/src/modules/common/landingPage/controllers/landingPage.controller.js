@@ -6,7 +6,15 @@ import {
 import { sendResponse } from '../../../../utils/response.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 
-const ALLOWED_IMAGE_FIELDS = ['brand.logo', 'hero.image'];
+const ALLOWED_IMAGE_FIELD_PATTERNS = [
+    /^brand\.logo$/,
+    /^hero\.image$/,
+    /^appDownloadBanner\.image$/,
+    /^gallery\.items\.\d+\.image$/,
+    /^testimonials\.items\.\d+\.avatar$/,
+];
+const isAllowedImageField = (field) =>
+    typeof field === 'string' && ALLOWED_IMAGE_FIELD_PATTERNS.some((pattern) => pattern.test(field));
 
 export const getAdminLandingPageController = async (req, res, next) => {
     try {
@@ -33,8 +41,8 @@ export const updateAdminLandingPageController = async (req, res, next) => {
 export const uploadAdminLandingPageImageController = async (req, res, next) => {
     try {
         const { field } = req.body || {};
-        if (!ALLOWED_IMAGE_FIELDS.includes(field)) {
-            throw new ValidationError(`field must be one of: ${ALLOWED_IMAGE_FIELDS.join(', ')}`);
+        if (!isAllowedImageField(field)) {
+            throw new ValidationError('Invalid or disallowed image field path');
         }
         if (!req.file?.buffer) {
             throw new ValidationError('Image file is required');

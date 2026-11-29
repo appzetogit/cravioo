@@ -1,27 +1,46 @@
 import { useState, useEffect, useMemo } from "react"
-import { Loader2, Plus, Trash2, ArrowUp, ArrowDown, ExternalLink, Save, ImagePlus } from "lucide-react"
+import { Loader2, Plus, Trash2, ArrowUp, ArrowDown, ExternalLink, Save, ImagePlus, Star } from "lucide-react"
 import { toast } from "sonner"
 import { landingPageAPI } from "@food/api"
 import { useAuth } from "@core/context/AuthContext"
 import { getCurrentUser } from "@food/utils/auth"
 import { canPerformAdminPermissionAction, extractAdminPermissions, extractAdminRoleId, fetchAdminRolePermissions } from "@food/utils/adminPermissions"
 
-const PERM_KEY = "common::website_landing_page::page"
+const PERM_KEY = "food::website_landing_page::page"
 
 const FEATURE_ICON_OPTIONS = [
   "Utensils", "Truck", "Store", "Shield", "Clock", "Heart", "Star", "Zap",
   "CheckCircle2", "MapPin", "Wallet", "ThumbsUp", "Award", "Smile", "Package",
 ]
 
+const STEP_ICON_OPTIONS = ["Search", "ShoppingCart", "ChefHat", "Bike", "PackageCheck", "Smile"]
+
 const EMPTY_PAGE = {
   enabled: false,
   brand: { name: "Cravioo", tagline: "", logo: {}, primaryColor: "#32C45A", secondaryColor: "#0a0a0a" },
-  hero: { heading: "", subheading: "", image: {}, primaryCtaLabel: "Order Now" },
+  hero: { badge: "", heading: "", subheading: "", image: {}, primaryCtaLabel: "Order Now" },
   features: [],
   stats: [],
+  howItWorks: { heading: "How it works", subheading: "", steps: [] },
+  gallery: { heading: "Favourites near you", subheading: "", items: [] },
+  testimonials: { heading: "What our customers say", items: [] },
+  faqs: { heading: "Frequently asked questions", items: [] },
+  appDownloadBanner: { heading: "Get the app", subheading: "", image: {} },
   appLinks: { playStoreUrl: "", appStoreUrl: "" },
   loginLinks: { userLoginPath: "/user/auth/login", restaurantLoginPath: "/food/restaurant/login", deliveryLoginPath: "/food/delivery/login" },
   footer: { copyrightText: "" },
+}
+
+const deepMerge = (base, override) => {
+  if (!override || typeof override !== "object" || Array.isArray(override)) return override ?? base
+  const out = { ...base }
+  for (const key of Object.keys(base)) {
+    out[key] = deepMerge(base[key], override[key])
+  }
+  for (const key of Object.keys(override)) {
+    if (!(key in base)) out[key] = override[key]
+  }
+  return out
 }
 
 const Section = ({ title, description, children }) => (
@@ -40,6 +59,19 @@ const Field = ({ label, children }) => (
 )
 
 const inputClass = "w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+
+const ImageUploadField = ({ label, imageUrl, field, uploadingField, canEdit, onUpload, imgClassName }) => (
+  <Field label={label}>
+    <div className="flex items-center gap-4">
+      {imageUrl && <img src={imageUrl} alt="" className={imgClassName || "h-20 w-32 object-cover rounded-lg border border-slate-200"} />}
+      <label className={`px-3 py-2 text-sm rounded-lg border border-slate-300 flex items-center gap-2 ${canEdit ? "cursor-pointer hover:bg-slate-50" : "opacity-50"}`}>
+        {uploadingField === field ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
+        Upload
+        <input type="file" accept="image/*" className="hidden" disabled={!canEdit} onChange={(e) => onUpload(field, e.target.files?.[0])} />
+      </label>
+    </div>
+  </Field>
+)
 
 export default function WebsiteLandingPage() {
   const { user: authUser } = useAuth()
@@ -83,17 +115,7 @@ export default function WebsiteLandingPage() {
       .getAdmin()
       .then((res) => {
         const fetched = res?.data?.data?.landingPage
-        if (fetched) {
-          setPage({
-            ...EMPTY_PAGE,
-            ...fetched,
-            brand: { ...EMPTY_PAGE.brand, ...fetched.brand },
-            hero: { ...EMPTY_PAGE.hero, ...fetched.hero },
-            appLinks: { ...EMPTY_PAGE.appLinks, ...fetched.appLinks },
-            loginLinks: { ...EMPTY_PAGE.loginLinks, ...fetched.loginLinks },
-            footer: { ...EMPTY_PAGE.footer, ...fetched.footer },
-          })
-        }
+        if (fetched) setPage(deepMerge(EMPTY_PAGE, fetched))
       })
       .catch(() => toast.error("Failed to load landing page"))
       .finally(() => setLoading(false))
@@ -109,6 +131,8 @@ export default function WebsiteLandingPage() {
       return next
     })
   }
+
+  const getField = (path) => path.split(".").reduce((obj, key) => obj?.[key], page)
 
   const handleSave = async () => {
     if (!canEdit) return toast.error("Permission denied")
@@ -130,14 +154,7 @@ export default function WebsiteLandingPage() {
       const res = await landingPageAPI.uploadImage(field, file)
       const updated = res?.data?.data?.landingPage
       if (updated) {
-        setPage((prev) => {
-          const next = structuredClone(prev)
-          const keys = field.split(".")
-          let obj = next
-          for (let i = 0; i < keys.length - 1; i++) obj = obj[keys[i]]
-          obj[keys[keys.length - 1]] = field.split(".").reduce((o, k) => o?.[k], updated)
-          return next
-        })
+        setField(field, field.split(".").reduce((o, k) => o?.[k], updated))
       }
       toast.success("Image uploaded")
     } catch (err) {
@@ -147,35 +164,25 @@ export default function WebsiteLandingPage() {
     }
   }
 
-  const addFeature = () => {
-    setField("features", [...page.features, { icon: "Utensils", title: "", description: "", order: page.features.length }])
+  // Generic helpers for list-of-objects sections (features, stats, steps, gallery, testimonials, faqs)
+  const addItem = (path, item) => {
+    const list = getField(path) || []
+    setField(path, [...list, { ...item, order: list.length }])
   }
-  const updateFeature = (idx, key, value) => {
-    const next = [...page.features]
-    next[idx] = { ...next[idx], [key]: value }
-    setField("features", next)
+  const updateItem = (path, idx, key, value) => {
+    const list = [...(getField(path) || [])]
+    list[idx] = { ...list[idx], [key]: value }
+    setField(path, list)
   }
-  const removeFeature = (idx) => {
-    setField("features", page.features.filter((_, i) => i !== idx))
+  const removeItem = (path, idx) => {
+    setField(path, (getField(path) || []).filter((_, i) => i !== idx))
   }
-  const moveFeature = (idx, dir) => {
+  const moveItem = (path, idx, dir) => {
+    const list = [...(getField(path) || [])]
     const target = idx + dir
-    if (target < 0 || target >= page.features.length) return
-    const next = [...page.features]
-    ;[next[idx], next[target]] = [next[target], next[idx]]
-    setField("features", next.map((f, i) => ({ ...f, order: i })))
-  }
-
-  const addStat = () => {
-    setField("stats", [...page.stats, { label: "", value: "", order: page.stats.length }])
-  }
-  const updateStat = (idx, key, value) => {
-    const next = [...page.stats]
-    next[idx] = { ...next[idx], [key]: value }
-    setField("stats", next)
-  }
-  const removeStat = (idx) => {
-    setField("stats", page.stats.filter((_, i) => i !== idx))
+    if (target < 0 || target >= list.length) return
+    ;[list[idx], list[target]] = [list[target], list[idx]]
+    setField(path, list.map((it, i) => ({ ...it, order: i })))
   }
 
   if (loading) {
@@ -236,19 +243,13 @@ export default function WebsiteLandingPage() {
             </div>
           </Field>
         </div>
-        <Field label="Logo">
-          <div className="flex items-center gap-4">
-            {page.brand.logo?.url && <img src={page.brand.logo.url} alt="logo" className="h-12 w-auto object-contain rounded border border-slate-200 p-1" />}
-            <label className={`px-3 py-2 text-sm rounded-lg border border-slate-300 flex items-center gap-2 ${canEdit ? "cursor-pointer hover:bg-slate-50" : "opacity-50"}`}>
-              {uploadingField === "brand.logo" ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
-              Upload logo
-              <input type="file" accept="image/*" className="hidden" disabled={!canEdit} onChange={(e) => handleImageUpload("brand.logo", e.target.files?.[0])} />
-            </label>
-          </div>
-        </Field>
+        <ImageUploadField label="Logo" imageUrl={page.brand.logo?.url} field="brand.logo" uploadingField={uploadingField} canEdit={canEdit} onUpload={handleImageUpload} imgClassName="h-12 w-auto object-contain rounded border border-slate-200 p-1" />
       </Section>
 
       <Section title="Hero section" description="The main banner visitors see first.">
+        <Field label="Badge text (optional, shown above heading)">
+          <input className={inputClass} placeholder="e.g. #1 Food Delivery App" disabled={!canEdit} value={page.hero.badge} onChange={(e) => setField("hero.badge", e.target.value)} />
+        </Field>
         <Field label="Heading">
           <input className={inputClass} disabled={!canEdit} value={page.hero.heading} onChange={(e) => setField("hero.heading", e.target.value)} />
         </Field>
@@ -258,68 +259,151 @@ export default function WebsiteLandingPage() {
         <Field label="Primary button label">
           <input className={inputClass} disabled={!canEdit} value={page.hero.primaryCtaLabel} onChange={(e) => setField("hero.primaryCtaLabel", e.target.value)} />
         </Field>
-        <Field label="Hero image">
-          <div className="flex items-center gap-4">
-            {page.hero.image?.url && <img src={page.hero.image.url} alt="hero" className="h-20 w-32 object-cover rounded-lg border border-slate-200" />}
-            <label className={`px-3 py-2 text-sm rounded-lg border border-slate-300 flex items-center gap-2 ${canEdit ? "cursor-pointer hover:bg-slate-50" : "opacity-50"}`}>
-              {uploadingField === "hero.image" ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
-              Upload image
-              <input type="file" accept="image/*" className="hidden" disabled={!canEdit} onChange={(e) => handleImageUpload("hero.image", e.target.files?.[0])} />
-            </label>
-          </div>
-        </Field>
+        <ImageUploadField label="Hero image" imageUrl={page.hero.image?.url} field="hero.image" uploadingField={uploadingField} canEdit={canEdit} onUpload={handleImageUpload} />
       </Section>
 
       <Section title="Why choose us (feature cards)" description="Shown as a 4-column grid below the hero.">
         <div className="space-y-3">
           {page.features.map((feature, idx) => (
             <div key={idx} className="flex items-start gap-2 p-3 rounded-lg border border-slate-200">
-              <select
-                className={`${inputClass} w-36`}
-                disabled={!canEdit}
-                value={feature.icon}
-                onChange={(e) => updateFeature(idx, "icon", e.target.value)}
-              >
+              <select className={`${inputClass} w-36`} disabled={!canEdit} value={feature.icon} onChange={(e) => updateItem("features", idx, "icon", e.target.value)}>
                 {FEATURE_ICON_OPTIONS.map((icon) => <option key={icon} value={icon}>{icon}</option>)}
               </select>
-              <input className={inputClass} placeholder="Title" disabled={!canEdit} value={feature.title} onChange={(e) => updateFeature(idx, "title", e.target.value)} />
-              <input className={inputClass} placeholder="Description" disabled={!canEdit} value={feature.description} onChange={(e) => updateFeature(idx, "description", e.target.value)} />
+              <input className={inputClass} placeholder="Title" disabled={!canEdit} value={feature.title} onChange={(e) => updateItem("features", idx, "title", e.target.value)} />
+              <input className={inputClass} placeholder="Description" disabled={!canEdit} value={feature.description} onChange={(e) => updateItem("features", idx, "description", e.target.value)} />
               <div className="flex gap-1 shrink-0">
-                <button type="button" disabled={!canEdit} onClick={() => moveFeature(idx, -1)} className="p-2 rounded hover:bg-slate-100 disabled:opacity-30"><ArrowUp className="w-4 h-4" /></button>
-                <button type="button" disabled={!canEdit} onClick={() => moveFeature(idx, 1)} className="p-2 rounded hover:bg-slate-100 disabled:opacity-30"><ArrowDown className="w-4 h-4" /></button>
-                <button type="button" disabled={!canEdit} onClick={() => removeFeature(idx)} className="p-2 rounded hover:bg-red-50 text-red-600 disabled:opacity-30"><Trash2 className="w-4 h-4" /></button>
+                <button type="button" disabled={!canEdit} onClick={() => moveItem("features", idx, -1)} className="p-2 rounded hover:bg-slate-100 disabled:opacity-30"><ArrowUp className="w-4 h-4" /></button>
+                <button type="button" disabled={!canEdit} onClick={() => moveItem("features", idx, 1)} className="p-2 rounded hover:bg-slate-100 disabled:opacity-30"><ArrowDown className="w-4 h-4" /></button>
+                <button type="button" disabled={!canEdit} onClick={() => removeItem("features", idx)} className="p-2 rounded hover:bg-red-50 text-red-600 disabled:opacity-30"><Trash2 className="w-4 h-4" /></button>
               </div>
             </div>
           ))}
         </div>
-        <button
-          type="button"
-          disabled={!canEdit}
-          onClick={addFeature}
-          className="mt-3 px-3 py-2 text-sm rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50"
-        >
+        <button type="button" disabled={!canEdit} onClick={() => addItem("features", { icon: "Utensils", title: "", description: "" })} className="mt-3 px-3 py-2 text-sm rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50">
           <Plus className="w-4 h-4" /> Add feature
         </button>
       </Section>
 
-      <Section title="Stats strip" description="E.g. '50,000+ Orders Delivered'. Shown above the footer.">
+      <Section title="How it works" description="A step-by-step strip explaining the ordering process.">
+        <div className="grid sm:grid-cols-2 gap-4 mb-4">
+          <Field label="Section heading">
+            <input className={inputClass} disabled={!canEdit} value={page.howItWorks.heading} onChange={(e) => setField("howItWorks.heading", e.target.value)} />
+          </Field>
+          <Field label="Section subheading">
+            <input className={inputClass} disabled={!canEdit} value={page.howItWorks.subheading} onChange={(e) => setField("howItWorks.subheading", e.target.value)} />
+          </Field>
+        </div>
         <div className="space-y-3">
-          {page.stats.map((stat, idx) => (
-            <div key={idx} className="flex items-center gap-2 p-3 rounded-lg border border-slate-200">
-              <input className={inputClass} placeholder="Value (e.g. 50,000+)" disabled={!canEdit} value={stat.value} onChange={(e) => updateStat(idx, "value", e.target.value)} />
-              <input className={inputClass} placeholder="Label (e.g. Orders Delivered)" disabled={!canEdit} value={stat.label} onChange={(e) => updateStat(idx, "label", e.target.value)} />
-              <button type="button" disabled={!canEdit} onClick={() => removeStat(idx)} className="p-2 rounded hover:bg-red-50 text-red-600 disabled:opacity-30 shrink-0"><Trash2 className="w-4 h-4" /></button>
+          {page.howItWorks.steps.map((step, idx) => (
+            <div key={idx} className="flex items-start gap-2 p-3 rounded-lg border border-slate-200">
+              <select className={`${inputClass} w-36`} disabled={!canEdit} value={step.icon} onChange={(e) => updateItem("howItWorks.steps", idx, "icon", e.target.value)}>
+                {STEP_ICON_OPTIONS.map((icon) => <option key={icon} value={icon}>{icon}</option>)}
+              </select>
+              <input className={inputClass} placeholder="Title" disabled={!canEdit} value={step.title} onChange={(e) => updateItem("howItWorks.steps", idx, "title", e.target.value)} />
+              <input className={inputClass} placeholder="Description" disabled={!canEdit} value={step.description} onChange={(e) => updateItem("howItWorks.steps", idx, "description", e.target.value)} />
+              <div className="flex gap-1 shrink-0">
+                <button type="button" disabled={!canEdit} onClick={() => moveItem("howItWorks.steps", idx, -1)} className="p-2 rounded hover:bg-slate-100 disabled:opacity-30"><ArrowUp className="w-4 h-4" /></button>
+                <button type="button" disabled={!canEdit} onClick={() => moveItem("howItWorks.steps", idx, 1)} className="p-2 rounded hover:bg-slate-100 disabled:opacity-30"><ArrowDown className="w-4 h-4" /></button>
+                <button type="button" disabled={!canEdit} onClick={() => removeItem("howItWorks.steps", idx)} className="p-2 rounded hover:bg-red-50 text-red-600 disabled:opacity-30"><Trash2 className="w-4 h-4" /></button>
+              </div>
             </div>
           ))}
         </div>
-        <button
-          type="button"
-          disabled={!canEdit}
-          onClick={addStat}
-          className="mt-3 px-3 py-2 text-sm rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50"
-        >
-          <Plus className="w-4 h-4" /> Add stat
+        <button type="button" disabled={!canEdit} onClick={() => addItem("howItWorks.steps", { icon: "Search", title: "", description: "" })} className="mt-3 px-3 py-2 text-sm rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50">
+          <Plus className="w-4 h-4" /> Add step
         </button>
+      </Section>
+
+      <Section title="Food / restaurant gallery" description="A scrollable strip of appetizing photos.">
+        <div className="grid sm:grid-cols-2 gap-4 mb-4">
+          <Field label="Section heading">
+            <input className={inputClass} disabled={!canEdit} value={page.gallery.heading} onChange={(e) => setField("gallery.heading", e.target.value)} />
+          </Field>
+          <Field label="Section subheading">
+            <input className={inputClass} disabled={!canEdit} value={page.gallery.subheading} onChange={(e) => setField("gallery.subheading", e.target.value)} />
+          </Field>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3">
+          {page.gallery.items.map((item, idx) => (
+            <div key={idx} className="p-3 rounded-lg border border-slate-200">
+              <div className="flex items-center gap-3 mb-2">
+                {item.image?.url && <img src={item.image.url} alt="" className="h-16 w-16 object-cover rounded-lg border border-slate-200" />}
+                <label className={`px-3 py-2 text-sm rounded-lg border border-slate-300 flex items-center gap-2 ${canEdit ? "cursor-pointer hover:bg-slate-50" : "opacity-50"}`}>
+                  {uploadingField === `gallery.items.${idx}.image` ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
+                  Upload
+                  <input type="file" accept="image/*" className="hidden" disabled={!canEdit} onChange={(e) => handleImageUpload(`gallery.items.${idx}.image`, e.target.files?.[0])} />
+                </label>
+                <button type="button" disabled={!canEdit} onClick={() => removeItem("gallery.items", idx)} className="ml-auto p-2 rounded hover:bg-red-50 text-red-600 disabled:opacity-30"><Trash2 className="w-4 h-4" /></button>
+              </div>
+              <input className={inputClass} placeholder="Caption" disabled={!canEdit} value={item.caption} onChange={(e) => updateItem("gallery.items", idx, "caption", e.target.value)} />
+            </div>
+          ))}
+        </div>
+        <button type="button" disabled={!canEdit} onClick={() => addItem("gallery.items", { image: {}, caption: "" })} className="mt-3 px-3 py-2 text-sm rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50">
+          <Plus className="w-4 h-4" /> Add photo
+        </button>
+      </Section>
+
+      <Section title="Testimonials" description="Customer quotes and star ratings.">
+        <Field label="Section heading">
+          <input className={inputClass} disabled={!canEdit} value={page.testimonials.heading} onChange={(e) => setField("testimonials.heading", e.target.value)} />
+        </Field>
+        <div className="space-y-3">
+          {page.testimonials.items.map((item, idx) => (
+            <div key={idx} className="p-3 rounded-lg border border-slate-200">
+              <div className="flex items-center gap-3 mb-2">
+                {item.avatar?.url && <img src={item.avatar.url} alt="" className="h-10 w-10 object-cover rounded-full border border-slate-200" />}
+                <label className={`px-3 py-2 text-sm rounded-lg border border-slate-300 flex items-center gap-2 ${canEdit ? "cursor-pointer hover:bg-slate-50" : "opacity-50"}`}>
+                  {uploadingField === `testimonials.items.${idx}.avatar` ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
+                  Avatar
+                  <input type="file" accept="image/*" className="hidden" disabled={!canEdit} onChange={(e) => handleImageUpload(`testimonials.items.${idx}.avatar`, e.target.files?.[0])} />
+                </label>
+                <input className={`${inputClass} w-40`} placeholder="Name" disabled={!canEdit} value={item.name} onChange={(e) => updateItem("testimonials.items", idx, "name", e.target.value)} />
+                <input className={`${inputClass} w-40`} placeholder="Role (e.g. Regular customer)" disabled={!canEdit} value={item.role} onChange={(e) => updateItem("testimonials.items", idx, "role", e.target.value)} />
+                <select className={`${inputClass} w-24`} disabled={!canEdit} value={item.rating} onChange={(e) => updateItem("testimonials.items", idx, "rating", Number(e.target.value))}>
+                  {[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n} <Star className="inline w-3 h-3" /></option>)}
+                </select>
+                <button type="button" disabled={!canEdit} onClick={() => removeItem("testimonials.items", idx)} className="ml-auto p-2 rounded hover:bg-red-50 text-red-600 disabled:opacity-30"><Trash2 className="w-4 h-4" /></button>
+              </div>
+              <textarea className={inputClass} rows={2} placeholder="Quote" disabled={!canEdit} value={item.quote} onChange={(e) => updateItem("testimonials.items", idx, "quote", e.target.value)} />
+            </div>
+          ))}
+        </div>
+        <button type="button" disabled={!canEdit} onClick={() => addItem("testimonials.items", { avatar: {}, name: "", role: "", quote: "", rating: 5 })} className="mt-3 px-3 py-2 text-sm rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50">
+          <Plus className="w-4 h-4" /> Add testimonial
+        </button>
+      </Section>
+
+      <Section title="FAQ" description="Accordion of common questions on the public page.">
+        <Field label="Section heading">
+          <input className={inputClass} disabled={!canEdit} value={page.faqs.heading} onChange={(e) => setField("faqs.heading", e.target.value)} />
+        </Field>
+        <div className="space-y-3">
+          {page.faqs.items.map((item, idx) => (
+            <div key={idx} className="flex items-start gap-2 p-3 rounded-lg border border-slate-200">
+              <div className="flex-1 space-y-2">
+                <input className={inputClass} placeholder="Question" disabled={!canEdit} value={item.question} onChange={(e) => updateItem("faqs.items", idx, "question", e.target.value)} />
+                <textarea className={inputClass} rows={2} placeholder="Answer" disabled={!canEdit} value={item.answer} onChange={(e) => updateItem("faqs.items", idx, "answer", e.target.value)} />
+              </div>
+              <button type="button" disabled={!canEdit} onClick={() => removeItem("faqs.items", idx)} className="p-2 rounded hover:bg-red-50 text-red-600 disabled:opacity-30 shrink-0"><Trash2 className="w-4 h-4" /></button>
+            </div>
+          ))}
+        </div>
+        <button type="button" disabled={!canEdit} onClick={() => addItem("faqs.items", { question: "", answer: "" })} className="mt-3 px-3 py-2 text-sm rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50">
+          <Plus className="w-4 h-4" /> Add question
+        </button>
+      </Section>
+
+      <Section title="App download banner" description="A dedicated full-width call-to-action near the bottom of the page.">
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Heading">
+            <input className={inputClass} disabled={!canEdit} value={page.appDownloadBanner.heading} onChange={(e) => setField("appDownloadBanner.heading", e.target.value)} />
+          </Field>
+          <Field label="Subheading">
+            <input className={inputClass} disabled={!canEdit} value={page.appDownloadBanner.subheading} onChange={(e) => setField("appDownloadBanner.subheading", e.target.value)} />
+          </Field>
+        </div>
+        <ImageUploadField label="Banner image (phone mockup / app screenshot)" imageUrl={page.appDownloadBanner.image?.url} field="appDownloadBanner.image" uploadingField={uploadingField} canEdit={canEdit} onUpload={handleImageUpload} />
       </Section>
 
       <Section title="App download links">
