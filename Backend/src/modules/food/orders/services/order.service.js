@@ -1206,7 +1206,7 @@ async function fetchPickupSourcesByType(items = []) {
     foodSourceIds.length && restaurantQueryParts.length
       ? await FoodRestaurant.find({ $or: restaurantQueryParts })
           .select(
-            "restaurantId restaurantName location addressLine1 area city state zoneId status commissionPercentage quickDeliveryEnabled scheduleOrderEnabled isAcceptingOrders adminForcedOffline gstApplicable kitchenPrepMinutes profileImage",
+            "restaurantId restaurantName location addressLine1 area city state zoneId status commissionPercentage pricingModel userCommissionPercentage quickDeliveryEnabled scheduleOrderEnabled isAcceptingOrders adminForcedOffline gstApplicable kitchenPrepMinutes profileImage",
           )
           .lean()
       : [];
