@@ -26,6 +26,7 @@ import { requireEnabledModule } from '../middleware/moduleAccess.js';
 
 import commonSettingsRoutes from '../modules/common/routes/settings.routes.js';
 import commonMapsRoutes from '../modules/common/routes/maps.routes.js';
+import landingPageRoutes from '../modules/common/landingPage/routes/landingPage.routes.js';
 import { getGlobalSettings as getPublicSettings } from '../modules/common/controllers/settings.controller.js';
 import onboardingFeeRoutes from '../modules/common/routes/onboardingFee.routes.js';
 
@@ -60,6 +61,7 @@ router.use('/v1/uploads', uploadRoutes);
 // Global Settings routes
 router.use('/v1/common/settings', commonSettingsRoutes);
 router.use('/v1/common/maps', commonMapsRoutes);
+router.use('/v1/common/landing-page', landingPageRoutes);
 router.use('/v1/common/onboarding-fees', onboardingFeeRoutes);
 
 // Backward compatibility for public settings

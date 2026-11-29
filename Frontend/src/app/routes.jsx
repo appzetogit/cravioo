@@ -23,6 +23,7 @@ const AuthApp = lazy(() => import('../modules/auth/routes'))
 
 const FoodUserLayout = lazy(() => import('../modules/Food/components/user/UserLayout'))
 const FoodHomePage = lazy(() => import('../modules/Food/pages/user/Home'))
+const PublicLandingPage = lazy(() => import('../modules/Food/pages/PublicLandingPage'))
 const FoodComingSoonPage = lazy(() => import('../modules/Food/pages/user/ComingSoon'))
 const GlobalCartPage = lazy(() => import('../modules/Food/pages/user/cart/Cart'))
 const GlobalSelectAddressPage = lazy(() => import('../modules/Food/pages/user/cart/SelectAddress'))
@@ -186,8 +187,8 @@ const AppRoutes = () => {
 
   return (
     <Routes>
-        {/* Root lands on the first enabled customer module */}
-        <Route path="/" element={<DefaultHomeRedirect />} />
+        {/* Public marketing landing page (falls back to DefaultHomeRedirect's target if admin hasn't enabled one) */}
+        <Route path="/" element={<PublicLandingPage />} />
 
         {/* Auth Module */}
         <Route

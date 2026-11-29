@@ -3336,6 +3336,22 @@ export const onboardingFeeAPI = {
   getPayments: (params = {}) => apiClient.get("/common/onboarding-fees/payments", { params, contextModule: "admin" })
 };
 
+/** Public marketing landing page served at the root domain, admin-editable. */
+export const landingPageAPI = {
+  getPublic: () => getWithDedupe("/common/landing-page/public"),
+  getAdmin: () => apiClient.get("/common/landing-page", { contextModule: "admin" }),
+  update: (body) => apiClient.put("/common/landing-page", body ?? {}, { contextModule: "admin" }),
+  uploadImage: (field, file) => {
+    const formData = new FormData();
+    formData.append("field", field);
+    formData.append("image", file);
+    return apiClient.post("/common/landing-page/image", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+      contextModule: "admin",
+    });
+  },
+};
+
 /**
  * Dining (table booking) APIs.
  * Grouped by consumer: `admin` (catalog + approvals), `restaurant` (own dining panel),

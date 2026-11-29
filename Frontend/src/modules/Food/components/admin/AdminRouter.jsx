@@ -142,6 +142,7 @@ const CleanDatabase = lazy(() => import("@food/pages/admin/system/CleanDatabase"
 const DeletedAccounts = lazy(() => import("@food/pages/admin/system/DeletedAccounts"));
 const AddonActivation = lazy(() => import("@food/pages/admin/system/AddonActivation"));
 const LandingPageManagement = lazy(() => import("@food/pages/admin/system/LandingPageManagement"));
+const WebsiteLandingPage = lazy(() => import("@food/pages/admin/system/WebsiteLandingPage"));
 const EditRestaurant = lazy(() => import("@food/pages/admin/restaurant/EditRestaurant"));
 const AdminLogin = lazy(() => import("@food/pages/admin/auth/AdminLogin"));
 const AdminSignup = lazy(() => import("@food/pages/admin/auth/AdminSignup"));
@@ -384,6 +385,7 @@ export default function AdminRouter() {
             <Route path="deleted-accounts" element={<DeletedAccounts />} />
             <Route path="addon-activation" element={<AddonActivation />} />
             <Route path="hero-banner-management" element={<LandingPageManagement />} />
+            <Route path="website-landing-page" element={<WebsiteLandingPage />} />
           </Route>
 
 

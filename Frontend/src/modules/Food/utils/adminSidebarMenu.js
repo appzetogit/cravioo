@@ -308,6 +308,14 @@ export const adminSidebarMenu = [
   },
   {
     type: "section",
+    label: "WEBSITE",
+    permissionKey: "website_landing_page",
+    items: [
+      { type: "link", label: "Website Landing Page", permissionKey: "page", path: "/admin/food/website-landing-page", icon: "Globe" },
+    ],
+  },
+  {
+    type: "section",
     label: "STAFF MANAGEMENT",
     permissionKey: "staff_management",
     items: [
