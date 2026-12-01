@@ -29,6 +29,7 @@ import {
     isCouponWithinDateWindow,
     isCouponUsageAvailable,
     resolveRestaurantObjectId,
+    resolveFirstTimeRestaurantScope,
     getCouponCartEligibility,
 } from '../../shared/coupon.util.js';
 import { isUserActiveMember } from '../../membership/services/membership.service.js';
@@ -2865,6 +2866,30 @@ export const listPublicOffers = async (query = {}) => {
     // Members-only coupons are visible solely to users with an active membership.
     const isMember = userId ? await isUserActiveMember(userId) : false;
 
+    // Per-request memoization: most coupons on a "first order only"/"restaurant scope"
+    // combo share the exact same (userId, restaurant-scope) key, but this check was
+    // re-querying the DB once per coupon — with 15-20 active coupons that's dozens of
+    // redundant sequential round trips and was the actual cause of the cart's
+    // "Loading offers..." taking several seconds. Caching by the same inputs the
+    // underlying query uses doesn't change any result, only how often it's recomputed.
+    const firstTimeEligibleCache = new Map();
+    const cachedIsCouponFirstTimeEligible = async (coupon, uid, scopeId) => {
+        // Mirror isCouponFirstTimeEligible's own short-circuit exactly — only coupons
+        // that actually need the check hit the DB/cache; anything else always passes,
+        // so it must never read or write the shared cache (a cache hit here could leak
+        // a different coupon's result onto this one via a coincidentally-equal key).
+        const needsFirstTime =
+            coupon?.customerScope === 'first-time' || coupon?.isFirstOrderOnly === true;
+        if (!needsFirstTime) return true;
+
+        const scopedRestaurantId = resolveFirstTimeRestaurantScope(coupon, scopeId);
+        const key = `${uid}:${scopedRestaurantId || 'all'}`;
+        if (firstTimeEligibleCache.has(key)) return firstTimeEligibleCache.get(key);
+        const result = await isCouponFirstTimeEligible(coupon, uid, scopeId);
+        firstTimeEligibleCache.set(key, result);
+        return result;
+    };
+
     const adminOffers = [];
     for (const o of list) {
         if (o.membershipOnly && !isMember) continue;
@@ -2874,7 +2899,7 @@ export const listPublicOffers = async (query = {}) => {
             getCouponCartEligibility(o, numericSubtotal);
 
         if (userId) {
-            const firstOk = await isCouponFirstTimeEligible(o, userId, resolvedRestaurantObjectId);
+            const firstOk = await cachedIsCouponFirstTimeEligible(o, userId, resolvedRestaurantObjectId);
             if (!firstOk) continue;
             const perUserOk = await isCouponPerUserAvailable(o, userId, FoodOfferUsage, 'offerId');
             if (!perUserOk) continue;
@@ -2953,7 +2978,7 @@ export const listPublicOffers = async (query = {}) => {
                 getCouponCartEligibility(c, numericSubtotal);
 
             if (userId) {
-                const firstOk = await isCouponFirstTimeEligible(c, userId, resolvedRestaurantObjectId);
+                const firstOk = await cachedIsCouponFirstTimeEligible(c, userId, resolvedRestaurantObjectId);
                 if (!firstOk) continue;
                 const perUserOk = await isCouponPerUserAvailable(c, userId, RestaurantCouponUsage, 'couponId');
                 if (!perUserOk) continue;
