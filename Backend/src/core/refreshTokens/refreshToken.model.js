@@ -19,6 +19,22 @@ const refreshTokenSchema = new mongoose.Schema(
             index: true,
             default: null
         },
+        /**
+         * Set when this token has just been rotated out. Kept (not deleted) for a short
+         * grace window so a near-simultaneous duplicate refresh call (multi-tab, retried
+         * request) returns the already-issued replacement instead of being treated as a
+         * stolen-token reuse and revoking the whole session family.
+         */
+        replacedByToken: {
+            type: String,
+            required: false,
+            default: null
+        },
+        rotatedAt: {
+            type: Date,
+            required: false,
+            default: null
+        },
         device: {
             type: String,
             required: false,

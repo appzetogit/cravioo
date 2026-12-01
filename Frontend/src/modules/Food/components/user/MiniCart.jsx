@@ -22,7 +22,10 @@ const MiniCart = ({
                 <div
                     key="mini-cart-wrapper"
                     className={cn(
-                        "fixed z-[55] pointer-events-none bottom-[80px] md:bottom-[calc(6rem-20px)] left-0 right-0 flex justify-center px-4",
+                        // Sits above OrderTrackingCard's active-order banner (which occupies the
+                        // bottom-20 band with a much higher z-index) so the two never overlap and
+                        // swallow each other's clicks when both are visible at once.
+                        "fixed z-[55] pointer-events-none bottom-[170px] md:bottom-[170px] left-0 right-0 flex justify-center px-4",
                         className,
                     )}
                 >

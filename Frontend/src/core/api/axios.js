@@ -110,6 +110,38 @@ axiosInstance.interceptors.request.use(
     }
 );
 
+// Same-tab single-flight refresh guard (mirrors services/api/axios.js) so a burst of
+// parallel 401s doesn't fire one refresh-token POST per request.
+let isRefreshing = false;
+let refreshSubscribers = [];
+const subscribeToRefresh = (cb) => refreshSubscribers.push(cb);
+const onRefreshSettled = (newToken) => {
+    refreshSubscribers.forEach((cb) => cb(newToken));
+    refreshSubscribers = [];
+};
+
+const refreshTokenStorageKeys = {
+    admin: ['admin_refreshToken'],
+    delivery: ['delivery_refreshToken', 'auth_delivery'],
+    customer: ['user_refreshToken', 'refreshToken'],
+};
+
+const getStoredRefreshToken = (currentModule) => {
+    for (const key of refreshTokenStorageKeys[currentModule] || []) {
+        const value = localStorage.getItem(key);
+        if (value && value !== 'null' && value !== 'undefined') return value;
+    }
+    return null;
+};
+
+const accessTokenStorageKey = {
+    admin: 'admin_accessToken',
+    delivery: 'delivery_accessToken',
+    customer: 'user_accessToken',
+};
+
+const baseURL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
 // Response interceptor for API calls
 axiosInstance.interceptors.response.use(
     (response) => response,
@@ -152,17 +184,70 @@ axiosInstance.interceptors.response.use(
                 return Promise.reject(error);
             }
 
-            const moduleStorageKeys = {
-                admin: ['auth_admin', 'admin_accessToken', 'token'],
-                delivery: ['auth_delivery', 'delivery_accessToken', 'token'],
-                customer: ['auth_customer', 'user_accessToken', 'accessToken', 'token'],
-            };
-            const keysToClear = moduleStorageKeys[currentModule] || ['token'];
-            keysToClear.forEach((key) => localStorage.removeItem(key));
+            const forceLogout = () => {
+                const moduleStorageKeys = {
+                    admin: ['auth_admin', 'admin_accessToken', 'admin_refreshToken', 'token'],
+                    delivery: ['auth_delivery', 'delivery_accessToken', 'delivery_refreshToken', 'token'],
+                    customer: ['auth_customer', 'user_accessToken', 'user_refreshToken', 'accessToken', 'refreshToken', 'token'],
+                };
+                const keysToClear = moduleStorageKeys[currentModule] || ['token'];
+                keysToClear.forEach((key) => localStorage.removeItem(key));
 
-            if (currentModule === 'admin') redirectAdminToLogin('session_expired');
-            else if (currentModule === 'delivery') window.location.href = '/delivery/auth';
-            else window.location.href = '/user/auth/login';
+                if (currentModule === 'admin') redirectAdminToLogin('session_expired');
+                else if (currentModule === 'delivery') window.location.href = '/delivery/auth';
+                else window.location.href = '/user/auth/login';
+            };
+
+            // Try refreshing the access token once before giving up — an expired-but-
+            // refreshable token should never produce a hard logout (this was the main
+            // cause of users getting randomly signed out: this client used to log out
+            // on the very first 401 with no refresh attempt at all).
+            const refreshToken = getStoredRefreshToken(currentModule);
+            if (!refreshToken) {
+                forceLogout();
+                return Promise.reject(error);
+            }
+
+            if (isRefreshing) {
+                return new Promise((resolve, reject) => {
+                    subscribeToRefresh((newToken) => {
+                        if (newToken) {
+                            originalRequest.headers.Authorization = `Bearer ${newToken}`;
+                            resolve(axiosInstance(originalRequest));
+                        } else {
+                            reject(error);
+                        }
+                    });
+                });
+            }
+
+            isRefreshing = true;
+            try {
+                const refreshUrl = `${baseURL}/food/auth/refresh-token`;
+                const { data } = await axios.post(refreshUrl, { refreshToken }, { timeout: 10000 });
+                const newAccessToken = data?.data?.accessToken || data?.accessToken;
+                const newRefreshToken = data?.data?.refreshToken || data?.refreshToken;
+                if (!newAccessToken) throw new Error('No access token in refresh response');
+
+                localStorage.setItem(accessTokenStorageKey[currentModule], newAccessToken);
+                if (newRefreshToken) {
+                    const [primaryKey] = refreshTokenStorageKeys[currentModule] || [];
+                    if (primaryKey) localStorage.setItem(primaryKey, newRefreshToken);
+                }
+                if (currentModule === 'customer') {
+                    localStorage.setItem('accessToken', newAccessToken);
+                }
+
+                onRefreshSettled(newAccessToken);
+                originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+                return axiosInstance(originalRequest);
+            } catch (_) {
+                onRefreshSettled(null);
+                forceLogout();
+                return Promise.reject(error);
+            } finally {
+                isRefreshing = false;
+            }
         }
         return Promise.reject(error);
     }

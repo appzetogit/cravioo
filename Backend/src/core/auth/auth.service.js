@@ -46,6 +46,9 @@ const createRefreshTokenSession = async (userId, basePayload) => {
   return { refreshToken, familyId, expiresAt };
 };
 
+/** How long a just-rotated token is kept (marked, not deleted) to absorb racing duplicate refreshes. */
+const REFRESH_ROTATION_GRACE_MS = 30 * 1000;
+
 /** Rotate refresh token in-place for a family; returns the new refresh JWT. */
 const rotateRefreshTokenSession = async (stored, payload) => {
   const familyId = stored.familyId || crypto.randomUUID();
@@ -58,7 +61,22 @@ const rotateRefreshTokenSession = async (stored, payload) => {
   const ttlMs = ms(config.jwtRefreshExpiresIn || "7d");
   const expiresAt = new Date(Date.now() + ttlMs);
 
-  await FoodRefreshToken.deleteOne({ _id: stored._id });
+  // Keep the old row briefly (marked as replaced) instead of deleting it immediately,
+  // so a near-simultaneous duplicate refresh call sees the replacement rather than a
+  // missing token. Atomic findOneAndUpdate guards against a second rotation of the
+  // same row racing this one.
+  const claimed = await FoodRefreshToken.findOneAndUpdate(
+    { _id: stored._id, replacedByToken: null },
+    { $set: { replacedByToken: refreshToken, rotatedAt: new Date() } },
+  );
+  if (!claimed) {
+    // Another request already rotated this exact row a moment ago — reuse its result.
+    const alreadyRotated = await FoodRefreshToken.findById(stored._id).lean();
+    if (alreadyRotated?.replacedByToken) {
+      return alreadyRotated.replacedByToken;
+    }
+  }
+
   await FoodRefreshToken.create({
     userId: stored.userId,
     token: refreshToken,
@@ -1321,6 +1339,33 @@ export const refreshAccessToken = async (token) => {
   const stored = await FoodRefreshToken.findOne({ token }).lean();
   if (!stored) {
     // Token not in DB but may still be a valid JWT → reuse of rotated token
+    await revokeOnRefreshReuse(token);
+    throw new AuthError("Invalid refresh token");
+  }
+
+  // Already rotated: a racing duplicate request (multi-tab, retried call) using the
+  // just-replaced token. Within the grace window, hand back the same replacement
+  // instead of treating it as theft and wiping the whole session family.
+  if (stored.replacedByToken) {
+    const withinGrace =
+      stored.rotatedAt && Date.now() - new Date(stored.rotatedAt).getTime() < REFRESH_ROTATION_GRACE_MS;
+    if (withinGrace) {
+      let payload;
+      try {
+        payload = verifyRefreshToken(stored.replacedByToken);
+      } catch {
+        await revokeOnRefreshReuse(token);
+        throw new AuthError("Invalid refresh token");
+      }
+      return {
+        accessToken: signAccessToken({
+          userId: payload.userId,
+          role: payload.role,
+          ...(payload.ownerId ? { ownerId: payload.ownerId } : {}),
+        }),
+        refreshToken: stored.replacedByToken,
+      };
+    }
     await revokeOnRefreshReuse(token);
     throw new AuthError("Invalid refresh token");
   }
