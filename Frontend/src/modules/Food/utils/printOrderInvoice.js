@@ -639,7 +639,13 @@ export const generateOrderInvoice = async (order, options = {}) => {
       0,
       subtotal + packagingFee + (!isQuickOrder ? quickRestaurantShare : 0),
     )
-    const restaurantEarning = Math.max(0, restaurantOrderTotal - restaurantCommission)
+    // Authoritative payout from the FoodTransaction ledger when available — correct
+    // for both normal-commission and user-commission-model restaurants. Falls back
+    // to the old approximation only for orders with no linked transaction yet.
+    const restaurantPayout = order.restaurantPayout ?? order.pricing?.restaurantPayout
+    const restaurantEarning = restaurantPayout != null
+      ? Math.max(0, toNumber(restaurantPayout))
+      : Math.max(0, restaurantOrderTotal - restaurantCommission)
 
     const quickDeliveryFee = toNumber(order.quickDeliveryFee ?? order.pricing?.quickDeliveryFee)
     // Food "quick delivery" surcharge only — not used on pure QC orders.

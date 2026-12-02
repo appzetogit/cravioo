@@ -238,6 +238,9 @@ export default function OrderDetails({ orderId: propOrderId, isSidebar = false, 
               referralDiscount,
               restaurantCommission,
               quickRestaurantShare,
+              // Authoritative payout from the FoodTransaction ledger (backend) —
+              // see render below, used instead of re-deriving earning client-side.
+              restaurantPayout: order.restaurantPayout ?? null,
               total,
               paidAmount,
               paymentStatus
@@ -770,10 +773,15 @@ export default function OrderDetails({ orderId: propOrderId, isSidebar = false, 
                 <span className="text-sm font-bold text-green-700">Restaurant Earning</span>
               </div>
               <span className="text-sm font-bold text-green-700">{formatMoney(
-                Math.max(0, (Number(orderData.billing.itemSubtotal) || 0) + 
-                (Number(orderData.billing.packagingFee) || 0) + 
-                (Number(orderData.billing.quickRestaurantShare) || 0) - 
-                (Number(orderData.billing.restaurantCommission) || 0))
+                orderData.billing.restaurantPayout != null
+                  ? Math.max(0, Number(orderData.billing.restaurantPayout) || 0)
+                  // Fallback only when the order has no linked transaction yet (e.g. not
+                  // yet paid/confirmed) — commission itself may legitimately be 0 for
+                  // user-commission-model restaurants, so this is not re-invented here.
+                  : Math.max(0, (Number(orderData.billing.itemSubtotal) || 0) +
+                    (Number(orderData.billing.packagingFee) || 0) +
+                    (Number(orderData.billing.quickRestaurantShare) || 0) -
+                    (Number(orderData.billing.restaurantCommission) || 0))
               )}</span>
             </div>
           </div>

@@ -985,31 +985,33 @@ const computeRestaurantBreakdown = (orderLike, visibleItemsFallback) => {
     : Math.max(0, Number(pricing.packagingFee) || 0);
   const { quickShare, quickSharePct } = resolveQuickRestaurantShare(orderLike);
 
-  // Commission with multi-source fallback — fixes issue where commission row
-  // would not render at all when pricing.restaurantCommission was missing.
-  let commission = Math.max(
-    0,
-    Number(pricing.restaurantCommission) || Number(orderLike.restaurantCommission) || 0
-  );
   const storedPct = Math.max(
     0,
     Number(pricing.restaurantCommissionPercentage) ||
       Number(orderLike.restaurantCommissionPercentage) ||
       0
   );
-  if (!(commission > 0) && subtotal > 0) {
-    // Compute dynamically from stored pct or default 15%.
-    const pct = storedPct > 0 ? storedPct : 15;
-    commission = Math.round((subtotal * pct) * 100) / 10000;
-  }
+
+  // restaurantPayout comes straight from the FoodTransaction ledger (same number
+  // HubFinance/settlement use) — authoritative for both normal-commission and
+  // user-commission-model restaurants, so "commission" here is just reverse-derived
+  // for display (subtotal + packaging + quickShare - payout), never used to compute
+  // the payout itself. Previously this invented a 15% commission whenever
+  // pricing.restaurantCommission was missing/0 — wrong for user-commission
+  // restaurants, whose real commission legitimately is 0.
+  const hasPayout = orderLike.restaurantPayout != null;
+  const restaurantEarning = hasPayout
+    ? Math.max(0, Number(orderLike.restaurantPayout) || 0)
+    : Math.max(0, subtotal + packagingFee + quickShare);
+  const commission = hasPayout
+    ? Math.max(0, subtotal + packagingFee + quickShare - restaurantEarning)
+    : 0;
   const commissionPct =
     commission > 0 && subtotal > 0
       ? storedPct > 0
         ? storedPct
         : Number(((commission / subtotal) * 100).toFixed(1))
       : 0;
-
-  const restaurantEarning = Math.max(0, subtotal + packagingFee + quickShare - commission);
 
   return { subtotal, packagingFee, quickShare, quickSharePct, commission, commissionPct, restaurantEarning };
 };

@@ -318,6 +318,10 @@ export function toOrderListItemDto(orderLike, { role = "USER" } = {}) {
     base.userId = slimUserRef(o.userId);
     base.dispatch = slimDispatch(o.dispatch);
     base.restaurantCommission = o.restaurantCommission;
+    // Authoritative restaurant payout from the FoodTransaction ledger — see
+    // listOrdersAdmin/getOrderById in order.service.js, which attach this. Correct
+    // for both normal-commission and user-commission pricing models.
+    base.restaurantPayout = o.restaurantPayout ?? null;
   }
 
   if (role === "ADMIN") {
@@ -830,6 +834,8 @@ export function toRestaurantOrderListDto(orderLike) {
     address: addr,
     items: slimRestaurantListItems(o.items),
     pricing,
+    // Authoritative payout from the FoodTransaction ledger — see listOrdersRestaurant.
+    restaurantPayout: o.restaurantPayout ?? null,
     payment: slimRestaurantListPayment(o.payment),
     paymentMethod: o.payment?.method || o.paymentMethod,
     total: pricing?.total ?? o.total,

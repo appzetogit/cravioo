@@ -3790,7 +3790,20 @@ export async function getOrderById(
     .lean();
   if (!order) throw new NotFoundError("Order not found");
 
-  if (admin) return normalizeOrderForClient(order);
+  // Single source of truth for "what the restaurant actually gets paid" — the
+  // FoodTransaction ledger row already computes this correctly (subtotal + packaging
+  // share - commission - userCommissionMarkup - discount share, realized quick share
+  // included). Attaching it here means admin/restaurant UIs read one correct number
+  // instead of each re-deriving it (incorrectly) from order.pricing fields.
+  const restaurantShareDoc = await FoodTransaction.findOne({ orderId: order._id })
+    .select("amounts.restaurantShare")
+    .lean()
+    .catch(() => null);
+  const restaurantPayout = Number.isFinite(Number(restaurantShareDoc?.amounts?.restaurantShare))
+    ? Number(restaurantShareDoc.amounts.restaurantShare)
+    : null;
+
+  if (admin) return { ...normalizeOrderForClient(order), restaurantPayout };
 
   const orderUserId = order.userId?._id?.toString() || order.userId?.toString();
   const orderRestaurantId = order.restaurantId?._id?.toString() || order.restaurantId?.toString();
@@ -3816,7 +3829,7 @@ export async function getOrderById(
         assignedDispatchLeg: getAssignedDispatchLeg(order, deliveryPartnerId),
       });
     }
-    const normalized = normalizeOrderForClient(order);
+    const normalized = { ...normalizeOrderForClient(order), restaurantPayout };
     return sanitizeOrderForExternal(normalized, "RESTAURANT");
   }
 
@@ -4301,6 +4314,18 @@ export async function listOrdersRestaurant(restaurantId, query, { restaurantIds 
       .lean(),
     FoodOrder.countDocuments(filter),
   ]);
+  // Authoritative restaurant payout from the ledger — one batched query, see
+  // getOrderById/listOrdersAdmin for the same fix on the other order views.
+  const shareByOrderId = new Map();
+  if (docs.length) {
+    const shareDocs = await FoodTransaction.find({ orderId: { $in: docs.map((d) => d._id) } })
+      .select("orderId amounts.restaurantShare")
+      .lean();
+    for (const tx of shareDocs) {
+      shareByOrderId.set(String(tx.orderId), Number(tx.amounts?.restaurantShare));
+    }
+  }
+
   // Phone masking for restaurant role (partner phone hidden until photo rules allow).
   const sanitizedDocs = await Promise.all(
     docs.map(async (doc) => {
@@ -4311,6 +4336,8 @@ export async function listOrdersRestaurant(restaurantId, query, { restaurantIds 
           doc.deliveryMode,
         );
       }
+      const share = shareByOrderId.get(String(doc._id));
+      normalized.restaurantPayout = Number.isFinite(share) ? share : null;
       return sanitizeOrderForExternal(normalized, 'RESTAURANT');
     }),
   );
@@ -6910,6 +6937,20 @@ export async function listOrdersAdmin(query) {
     FoodOrder.countDocuments(filter),
     includeStatusSummary ? aggregateListOrdersAdminStatusSummary(filter) : Promise.resolve(null),
   ]);
+
+  // Attach the ledger's already-correct restaurant payout (one batched query, not
+  // one per order) so admin UIs read this instead of re-deriving it from pricing
+  // fields — see getOrderById for the same fix on the single-order detail view.
+  if (docs.length) {
+    const shareDocs = await FoodTransaction.find({ orderId: { $in: docs.map((d) => d._id) } })
+      .select("orderId amounts.restaurantShare")
+      .lean();
+    const shareByOrderId = new Map(shareDocs.map((tx) => [String(tx.orderId), Number(tx.amounts?.restaurantShare)]));
+    for (const doc of docs) {
+      const share = shareByOrderId.get(String(doc._id));
+      doc.restaurantPayout = Number.isFinite(share) ? share : null;
+    }
+  }
 
   const paginated = buildPaginatedResult({ docs, total, page, limit });
   return {

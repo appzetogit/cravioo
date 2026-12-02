@@ -904,23 +904,24 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order: orderProp
                 </div>
               </div>
               {(() => {
-                const commission = Number(
-                  order.pricing?.restaurantCommission ||
-                  order.restaurantCommission ||
-                  order.commission ||
-                  0
-                );
+                // restaurantPayout comes straight from the FoodTransaction ledger (the
+                // same number HubFinance/restaurant settlement use) — it already accounts
+                // for commission on normal-pricing restaurants OR the user-commission
+                // markup on restaurants using that model, so it's correct for both cases
+                // without needing to know which pricing model this restaurant is on.
+                const restaurantPayout = order.restaurantPayout;
+                if (restaurantPayout == null) return null;
+
+                const subtotal = Number(order.pricing?.subtotal ?? order.subtotal ?? 0);
                 const commissionPct = Number(
                   order.pricing?.restaurantCommissionPercentage ||
                   order.restaurantCommissionPercentage ||
                   0
                 );
-                const totalAmt = Number(order.totalAmount || order.total || 0);
-                const netPayable = Math.max(0, totalAmt - commission);
-                if (commission <= 0 && commissionPct <= 0) return null;
+                const deduction = Math.max(0, subtotal - Number(restaurantPayout));
                 return (
-                  <>
-                    <div className="pt-2 mt-2 border-t border-dashed border-slate-200 space-y-2">
+                  <div className="pt-2 mt-2 border-t border-dashed border-slate-200 space-y-2">
+                    {deduction > 0 && (
                       <div className="flex justify-between text-sm items-center">
                         <span className="text-slate-600 flex items-center gap-1">
                           Commission
@@ -930,18 +931,18 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order: orderProp
                             </span>
                           )}
                         </span>
-                        <span className="font-medium text-amber-600">-₹{commission.toFixed(2)}</span>
+                        <span className="font-medium text-amber-600">-₹{deduction.toFixed(2)}</span>
                       </div>
-                      <div className="pt-2 border-t border-slate-200 bg-slate-50 -mx-2 px-2 py-2 rounded-md">
-                        <div className="flex justify-between items-center">
-                          <span className="text-sm font-semibold text-slate-700">Net Payable (After Commission)</span>
-                          <span className="text-lg font-bold text-blue-700">
-                            ₹{netPayable.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        </div>
+                    )}
+                    <div className="pt-2 border-t border-slate-200 bg-slate-50 -mx-2 px-2 py-2 rounded-md">
+                      <div className="flex justify-between items-center">
+                        <span className="text-sm font-semibold text-slate-700">Net Payable (Restaurant Earning)</span>
+                        <span className="text-lg font-bold text-blue-700">
+                          ₹{Number(restaurantPayout).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
                       </div>
                     </div>
-                  </>
+                  </div>
                 );
               })()}
             </div>
