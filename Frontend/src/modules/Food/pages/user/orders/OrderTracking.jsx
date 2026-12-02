@@ -985,7 +985,6 @@ export default function OrderTracking() {
   const [deliveryInstructions, setDeliveryInstructions] = useState("");
   const [isUpdatingInstructions, setIsUpdatingInstructions] = useState(false);
   const [resolvedLookupId, setResolvedLookupId] = useState("");
-  const [timerNow, setTimerNow] = useState(Date.now);
 
   // ── Rating state (grouped) ──────────────────────────────────────────────────
   const [ratingModal, setRatingModal] = useState({ open: false, order: null });
@@ -1120,24 +1119,6 @@ export default function OrderTracking() {
     authUser?.userId ||
     order?.userId,
   ), [isAuthenticated, authUser, order?.userId]);
-
-  const acceptedAtMs = useMemo(() => {
-    const ts = order?.tracking?.confirmed?.timestamp || order?.tracking?.preparing?.timestamp || order?.updatedAt || order?.createdAt;
-    const parsed = ts ? new Date(ts).getTime() : NaN;
-    return Number.isFinite(parsed) ? parsed : null;
-  }, [order?.tracking?.confirmed?.timestamp, order?.tracking?.preparing?.timestamp, order?.updatedAt, order?.createdAt]);
-
-  const editWindowRemainingMs = useMemo(() => {
-    if (!isAdminAccepted || !acceptedAtMs) return 0;
-    return Math.max(0, 60000 - (timerNow - acceptedAtMs));
-  }, [isAdminAccepted, acceptedAtMs, timerNow]);
-
-  const isEditWindowOpen = editWindowRemainingMs > 0;
-
-  const editWindowText = useMemo(() => {
-    const total = Math.ceil(editWindowRemainingMs / 1000);
-    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-  }, [editWindowRemainingMs]);
 
   const pickupSources = useMemo(() => (
     Array.isArray(order?.pickupSources) ? order.pickupSources.filter((s) => s?.name || s?.address) : []
@@ -1374,13 +1355,6 @@ export default function OrderTracking() {
     window.addEventListener('orderTransferred', handle);
     return () => window.removeEventListener('orderTransferred', handle);
   }, [orderId]);
-
-  // Edit window countdown
-  useEffect(() => {
-    if (!isEditWindowOpen) return;
-    const interval = setInterval(() => setTimerNow(Date.now()), 1000);
-    return () => clearInterval(interval);
-  }, [isEditWindowOpen]);
 
   // Estimated time countdown
   useEffect(() => {
@@ -1652,13 +1626,13 @@ export default function OrderTracking() {
 
   const handleCancelOrder = useCallback(() => {
     if (!order) return;
-    if (isAdminAccepted && !isEditWindowOpen) { toast.error('Cancellation window ended.'); return; }
+    if (isAdminAccepted) { toast.error('Order has already been accepted and cannot be cancelled.'); return; }
     if (order.status === 'cancelled') { toast.error('Order is already cancelled'); return; }
     if (order.status === 'delivered') { toast.error('Cannot cancel a delivered order'); return; }
     const preferredRefund = order?.payment?.refund?.requestedMethod === "wallet" ? "wallet" : "gateway";
     setRefundDestination(canUseWalletRefund ? preferredRefund : "gateway");
     setShowCancelDialog(true);
-  }, [order, isAdminAccepted, isEditWindowOpen, canUseWalletRefund]);
+  }, [order, isAdminAccepted, canUseWalletRefund]);
 
   const handleConfirmCancel = useCallback(async () => {
     if (!cancellationReason.trim()) { toast.error('Please provide a reason for cancellation'); return; }

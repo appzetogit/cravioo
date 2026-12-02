@@ -139,7 +139,6 @@ const buildCodEligibility = (orderTotal, codOrderLimit) => {
 const ORDER_ID_PREFIX = "FOD-";
 const ORDER_ID_LENGTH = 6;
 const USER_CANCEL_FULL_REFUND_WINDOW_MS = 30 * 1000;
-const USER_CANCEL_EDIT_WINDOW_MS = 60 * 1000;
 
 async function ensureCashfreePaymentNotConsumed(paymentId, { currentFoodOrderId = null } = {}) {
   const cfPaymentId = String(paymentId || "").trim();
@@ -3971,32 +3970,14 @@ export async function cancelOrder(orderId, userId, reason, refundTo) {
   });
   if (!order) throw new NotFoundError("Order not found");
 
+  // Once the restaurant/admin accepts the order (orderStatus leaves created/placed/
+  // scheduled), the customer can no longer cancel it themselves — full stop, no grace
+  // window, regardless of whether a delivery partner has picked it up yet.
   const orderStatus = String(order.orderStatus || "").trim().toLowerCase();
   const alwaysCancelableStatuses = ["created", "placed", "scheduled"];
-  const cancelWindowStatuses = ["confirmed", "preparing", "ready_for_pickup", "picked_up"];
-  const dispatchStatus = String(order.dispatch?.status || "").trim().toLowerCase();
-  const hasAcceptedDeliveryPartner =
-    dispatchStatus === "accepted" ||
-    Boolean(order.dispatch?.acceptedAt) ||
-    Boolean(order.dispatch?.deliveryPartnerId);
-  const canCancelBeforeDispatchStarts =
-    ["confirmed", "preparing", "ready_for_pickup"].includes(orderStatus) &&
-    !hasAcceptedDeliveryPartner;
 
   if (!alwaysCancelableStatuses.includes(orderStatus)) {
-    const cancelWindowStartEntry = [...(order.statusHistory || [])]
-      .reverse()
-      .find((entry) => cancelWindowStatuses.includes(String(entry?.to || "").trim().toLowerCase()));
-    const cancelWindowStartAt = cancelWindowStartEntry?.at || order.updatedAt || order.createdAt || null;
-    const cancelWindowStartMs = cancelWindowStartAt ? new Date(cancelWindowStartAt).getTime() : NaN;
-    const isWithinCancelWindow =
-      cancelWindowStatuses.includes(orderStatus) &&
-      Number.isFinite(cancelWindowStartMs) &&
-      Date.now() - cancelWindowStartMs <= USER_CANCEL_EDIT_WINDOW_MS;
-
-    if (!isWithinCancelWindow && !canCancelBeforeDispatchStarts) {
-      throw new ValidationError("Order cannot be cancelled");
-    }
+    throw new ValidationError("Order cannot be cancelled");
   }
 
   // Cancel activation job before flipping status (race-safe best effort).
