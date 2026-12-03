@@ -135,7 +135,7 @@ export default function AllOrdersPage() {
   const [error, setError] = useState(null)
   const [restaurantData, setRestaurantData] = useState(null)
   const [selectedOrderId, setSelectedOrderId] = useState(null)
-  const { newOrder } = useRestaurantNotifications({ enableSound: false })
+  const { newOrder } = useRestaurantNotifications({ enableSound: true })
   const ORDERS_PER_PAGE = 10
   const [currentPage, setCurrentPage] = useState(1)
 

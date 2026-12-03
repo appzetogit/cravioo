@@ -62,7 +62,7 @@ function RestaurantGlobalNotificationListener() {
   const isOrderManagedRoute =
     location.pathname === "/food/restaurant" ||
     location.pathname === "/food/restaurant/orders" ||
-    location.pathname.startsWith("/food/restaurant/orders/")
+    location.pathname === "/food/restaurant/orders/all"
 
   const shouldListen =
     isRestaurantRoute &&

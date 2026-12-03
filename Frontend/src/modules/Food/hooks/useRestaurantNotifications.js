@@ -736,6 +736,14 @@ export const useRestaurantNotifications = (options = {}) => {
 
   // Track user interaction for autoplay policy
   useEffect(() => {
+    const removeUnlockListeners = () => {
+      document.removeEventListener('click', handleUserInteraction);
+      document.removeEventListener('touchend', handleUserInteraction);
+      document.removeEventListener('touchstart', handleUserInteraction);
+      document.removeEventListener('keydown', handleUserInteraction);
+      window.removeEventListener('pointerdown', handleUserInteraction);
+    };
+
     const handleUserInteraction = async () => {
       userInteractedRef.current = true;
 
@@ -752,6 +760,7 @@ export const useRestaurantNotifications = (options = {}) => {
           await audioRef.current.play();
           audioRef.current.pause();
           audioRef.current.currentTime = 0;
+          removeUnlockListeners();
         } catch (error) {
           audioUnlockAttemptedRef.current = false;
           if (!error.message?.includes('user didn\'t interact') && !error.name?.includes('NotAllowedError')) {
@@ -763,27 +772,19 @@ export const useRestaurantNotifications = (options = {}) => {
             audioRef.current.muted = false;
           }
         }
+      } else if (audioUnlockAttemptedRef.current) {
+        removeUnlockListeners();
       }
-
-      // Remove listeners after first interaction
-      document.removeEventListener('click', handleUserInteraction);
-      document.removeEventListener('touchstart', handleUserInteraction);
-      document.removeEventListener('keydown', handleUserInteraction);
-      window.removeEventListener('pointerdown', handleUserInteraction);
     };
     
-    // Listen for user interaction
-    document.addEventListener('click', handleUserInteraction, { once: true });
-    document.addEventListener('touchstart', handleUserInteraction, { once: true });
-    document.addEventListener('keydown', handleUserInteraction, { once: true });
-    window.addEventListener('pointerdown', handleUserInteraction, { once: true, passive: true });
+    // Listen for user interaction until audio is actually unlocked
+    document.addEventListener('click', handleUserInteraction, { passive: true });
+    document.addEventListener('touchend', handleUserInteraction, { passive: true });
+    document.addEventListener('touchstart', handleUserInteraction, { passive: true });
+    document.addEventListener('keydown', handleUserInteraction);
+    window.addEventListener('pointerdown', handleUserInteraction, { passive: true });
     
-    return () => {
-      document.removeEventListener('click', handleUserInteraction);
-      document.removeEventListener('touchstart', handleUserInteraction);
-      document.removeEventListener('keydown', handleUserInteraction);
-      window.removeEventListener('pointerdown', handleUserInteraction);
-    };
+    return removeUnlockListeners;
   }, []);
 
   const playNotificationSound = async (orderData = {}) => {
@@ -800,13 +801,20 @@ export const useRestaurantNotifications = (options = {}) => {
         return;
       }
 
+      if (!audioRef.current) {
+        audioRef.current = new Audio(resolveAudioSource(alertSound));
+        audioRef.current.preload = 'auto';
+        audioRef.current.volume = 1;
+      }
+
       if (audioRef.current) {
         audioRef.current.muted = false;
         audioRef.current.volume = 1;
         audioRef.current.currentTime = 0;
         audioRef.current.play().catch(error => {
-          // Don't log autoplay policy errors as they're expected
-          if (!error.message?.includes('user didn\'t interact') && !error.name?.includes('NotAllowedError')) {
+          if (error.message?.includes('user didn\'t interact') || error.name?.includes('NotAllowedError')) {
+            audioUnlockAttemptedRef.current = false;
+          } else {
             debugWarn('Error playing notification sound:', error);
             // Fallback: try one-shot audio instance (more reliable in background tabs on some browsers)
             try {

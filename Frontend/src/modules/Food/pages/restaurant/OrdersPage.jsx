@@ -68,7 +68,7 @@ export default function OrdersPage() {
 
   // Restaurant notifications hook
   const { newOrder, clearNewOrder, isConnected } = useRestaurantNotifications({
-    enableSound: false,
+    enableSound: true,
   })
 
   const notificationOrder = newOrder

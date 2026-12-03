@@ -1877,6 +1877,11 @@ export default function OrdersMain() {
         audioRef.current.volume = 1;
         audioUnlockedRef.current = true;
 
+        window.removeEventListener("click", unlockAudio);
+        window.removeEventListener("touchend", unlockAudio);
+        window.removeEventListener("pointerdown", unlockAudio);
+        window.removeEventListener("keydown", unlockAudio);
+
         // If any incoming order is currently ringing, start buzzing immediately after unlock.
         const hasRingingOrders =
           useIncomingOrderQueueStore
@@ -1889,17 +1894,20 @@ export default function OrdersMain() {
           audioRef.current.play().catch(() => {});
         }
       } catch (_) {
-        audioRef.current.muted = false;
+        if (audioRef.current) {
+          audioRef.current.muted = false;
+        }
       }
     };
 
-    window.addEventListener("pointerdown", unlockAudio, {
-      once: true,
-      passive: true,
-    });
-    window.addEventListener("keydown", unlockAudio, { once: true });
+    window.addEventListener("click", unlockAudio, { passive: true });
+    window.addEventListener("touchend", unlockAudio, { passive: true });
+    window.addEventListener("pointerdown", unlockAudio, { passive: true });
+    window.addEventListener("keydown", unlockAudio);
 
     return () => {
+      window.removeEventListener("click", unlockAudio);
+      window.removeEventListener("touchend", unlockAudio);
       window.removeEventListener("pointerdown", unlockAudio);
       window.removeEventListener("keydown", unlockAudio);
     };
@@ -1952,7 +1960,7 @@ export default function OrdersMain() {
             return false;
           });
 
-          // Enqueue all pending incoming orders (silent).
+            // Enqueue all pending incoming orders and ring for newly discovered waiting orders.
           for (const orderToPopup of targetOrders) {
             const orderId = orderToPopup.orderId || orderToPopup._id;
 
@@ -1963,7 +1971,7 @@ export default function OrdersMain() {
             markOrderAsShown({ orderId, _id: orderToPopup._id });
             useIncomingOrderQueueStore
               .getState()
-              .enqueueIncomingOrder(orderForQueue, { ringOnNew: false });
+              .enqueueIncomingOrder(orderForQueue, { ringOnNew: true });
             getInitialCountdown(orderId);
           }
         }
@@ -2013,9 +2021,30 @@ export default function OrdersMain() {
       audioRef.current.muted = false;
       audioRef.current.volume = 1;
       audioRef.current.currentTime = 0;
-      audioRef.current
-        .play()
-        .catch((err) => debugLog("Audio play failed:", err));
+      audioRef.current.play().catch((err) => {
+        debugLog("Audio play failed:", err);
+        if (err?.name === "NotAllowedError" || err?.message?.includes("user didn't interact")) {
+          audioUnlockedRef.current = false;
+        }
+      });
+
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try {
+          navigator.vibrate([200, 100, 200, 100, 300]);
+        } catch (_) {}
+      }
+      if (
+        typeof window !== "undefined" &&
+        window.flutter_inappwebview &&
+        typeof window.flutter_inappwebview.callHandler === "function"
+      ) {
+        window.flutter_inappwebview
+          .callHandler("playNotificationSound", {
+            title: "New restaurant order",
+            body: "A new order is waiting for review",
+          })
+          .catch(() => {});
+      }
     } else {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -2026,10 +2055,16 @@ export default function OrdersMain() {
   useEffect(() => {
     if (!ringPulseCounter || !shouldPlayRingtone) return;
     if (!audioRef.current) return;
+    audioRef.current.loop = true;
+    audioRef.current.muted = false;
+    audioRef.current.volume = 1;
     audioRef.current.currentTime = 0;
-    audioRef.current
-      .play()
-      .catch((err) => debugLog("Audio replay failed:", err));
+    audioRef.current.play().catch((err) => {
+      debugLog("Audio replay failed:", err);
+      if (err?.name === "NotAllowedError" || err?.message?.includes("user didn't interact")) {
+        audioUnlockedRef.current = false;
+      }
+    });
   }, [ringPulseCounter, shouldPlayRingtone]);
 
   const handleRejectClick = useCallback((order) => {
