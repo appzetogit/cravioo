@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { adminAPI, supportAPI } from "@food/api";
 import { useAdminBadgeStore } from "@food/store/adminBadgeStore";
 import { API_BASE_URL } from "@food/api/config";
@@ -268,6 +268,7 @@ const resolveSocketOrigin = (value) => {
 export default function useAdminNotifications(options = {}) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(Boolean(options?.autoload !== false));
+  const socketConnectedRef = useRef(false);
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -413,7 +414,9 @@ export default function useAdminNotifications(options = {}) {
 
   useEffect(() => {
     if (options?.autoload === false) return;
+    // Fallback only: the socket below already pushes updates on admin_notification.
     const timer = window.setInterval(() => {
+      if (socketConnectedRef.current) return;
       loadNotifications();
     }, 60 * 1000);
     return () => window.clearInterval(timer);
@@ -431,6 +434,13 @@ export default function useAdminNotifications(options = {}) {
       auth: { token },
     });
 
+    socket.on("connect", () => {
+      socketConnectedRef.current = true;
+    });
+    socket.on("disconnect", () => {
+      socketConnectedRef.current = false;
+    });
+
     socket.on("admin_notification", () => {
 
       loadNotifications();
@@ -438,7 +448,7 @@ export default function useAdminNotifications(options = {}) {
     });
 
     return () => {
-
+      socketConnectedRef.current = false;
       socket.disconnect();
     };
   }, [loadNotifications, options?.autoload]);

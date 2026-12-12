@@ -213,10 +213,11 @@ export default function ProfessionalSearch() {
                 >
                   <div className={`w-14 h-14 rounded-2xl mb-2 flex items-center justify-center overflow-hidden border-2 transition-all ${selectedCategoryId === cat._id ? 'border-[#32C45A] shadow-lg shadow-[#32C45A]/10' : 'border-transparent bg-white dark:bg-zinc-900'}`}>
                     {cat.image ? (
-                      <img 
-                        src={getMediaUrl(cat.image)} 
-                        alt={cat.name} 
-                        className="w-full h-full object-cover group-hover:scale-110 transition-transform" 
+                      <img
+                        src={getMediaUrl(cat.image)}
+                        alt={cat.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-110 transition-transform"
                       />
                     ) : (
                       <Utensils className="w-6 h-6 text-slate-300" />
@@ -281,6 +282,7 @@ export default function ProfessionalSearch() {
                            {(r.matchedDishImage || r.profileImage || (Array.isArray(r.coverImages) && r.coverImages[0]) || r.image || (Array.isArray(r.images) && r.images[0])) && (
                              <img
                               src={getMediaUrl(r.matchedDishImage || r.profileImage || (Array.isArray(r.coverImages) && r.coverImages[0]) || r.image || (Array.isArray(r.images) && r.images[0]))}
+                              loading="lazy"
                               className="w-full h-full object-cover group-hover:scale-110 transition-transform"
                               onError={(e) => { e.currentTarget.style.display = "none"; }}
                             />
@@ -327,6 +329,7 @@ export default function ProfessionalSearch() {
                          {((Array.isArray(r.coverImages) && r.coverImages[0]) || r.profileImage || r.image || (Array.isArray(r.images) && r.images[0])) && (
                            <img
                             src={getMediaUrl((Array.isArray(r.coverImages) && r.coverImages[0]) || r.profileImage || r.image || (Array.isArray(r.images) && r.images[0]))}
+                            loading="lazy"
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                             onError={(e) => { e.currentTarget.style.display = "none"; }}
                           />
