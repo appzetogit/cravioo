@@ -34,8 +34,15 @@ module.exports = {
             name: 'cravioo-backend',
             script: path.join(CWD, 'server.js'),
             cwd: CWD,
-            exec_mode: 'fork',
-            instances: 1,
+            // Cluster mode: PM2's built-in round-robin load balancer shares port 5000
+            // across all instances (nginx still just proxies to one port, no change
+            // needed there). Safe here because every piece of state that would break
+            // across processes is already externalized to Redis: rate-limiting uses a
+            // shared Redis store (middleware/rateLimit.js), and Socket.IO already
+            // attaches a Redis adapter for horizontal scaling (config/socket.js) when
+            // REDIS_ENABLED=true, which it is in production.
+            exec_mode: 'cluster',
+            instances: 3,
             autorestart: true,
             // Heap was sitting at ~90% before this; restart rather than let V8 thrash.
             max_memory_restart: '600M',

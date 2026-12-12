@@ -1992,49 +1992,59 @@ async function refreshSplitDispatchLegCandidates(order) {
       .filter(Boolean),
   );
 
+  const unassignedLegs = (order.dispatchPlan?.legs || []).filter(
+    (leg) => !toIdString(leg?.deliveryPartnerId),
+  );
+
+  // Legs are independent (distinct pickup points) - fetch candidates in parallel
+  // instead of awaiting each geo-query sequentially.
+  const legResults = await Promise.all(
+    unassignedLegs.map(async (leg) => {
+      const pickupPoint = (order.pickupPoints || []).find(
+        (point) => `${point?.pickupType}:${point?.sourceId}` === leg.legId,
+      );
+      if (!pickupPoint) return null;
+
+      const candidates = await listNearbyPartnersForPoint(pickupPoint);
+      const nextCandidates = candidates.filter((candidate) => {
+        const candidateId = toIdString(candidate?.partnerId);
+        if (!candidateId) return false;
+        if (
+          isExpressSplitDispatchOrder(order) &&
+          assignedPartnerIds.has(candidateId)
+        ) {
+          return false;
+        }
+        return true;
+      });
+
+      const previousSerialized = JSON.stringify(
+        (leg.partnerCandidates || []).map((candidate) => ({
+          partnerId: toIdString(candidate?.partnerId),
+          distanceKm: candidate?.distanceKm == null
+            ? null
+            : Number(candidate.distanceKm),
+        })),
+      );
+      const nextSerialized = JSON.stringify(
+        nextCandidates.map((candidate) => ({
+          partnerId: toIdString(candidate?.partnerId),
+          distanceKm: candidate?.distanceKm == null
+            ? null
+            : Number(candidate.distanceKm),
+        })),
+      );
+
+      if (previousSerialized === nextSerialized) return null;
+      return { leg, nextCandidates };
+    }),
+  );
+
   let changed = false;
-  for (const leg of order.dispatchPlan?.legs || []) {
-    if (toIdString(leg?.deliveryPartnerId)) continue;
-
-    const pickupPoint = (order.pickupPoints || []).find(
-      (point) => `${point?.pickupType}:${point?.sourceId}` === leg.legId,
-    );
-    if (!pickupPoint) continue;
-
-    const candidates = await listNearbyPartnersForPoint(pickupPoint);
-    const nextCandidates = candidates.filter((candidate) => {
-      const candidateId = toIdString(candidate?.partnerId);
-      if (!candidateId) return false;
-      if (
-        isExpressSplitDispatchOrder(order) &&
-        assignedPartnerIds.has(candidateId)
-      ) {
-        return false;
-      }
-      return true;
-    });
-
-    const previousSerialized = JSON.stringify(
-      (leg.partnerCandidates || []).map((candidate) => ({
-        partnerId: toIdString(candidate?.partnerId),
-        distanceKm: candidate?.distanceKm == null
-          ? null
-          : Number(candidate.distanceKm),
-      })),
-    );
-    const nextSerialized = JSON.stringify(
-      nextCandidates.map((candidate) => ({
-        partnerId: toIdString(candidate?.partnerId),
-        distanceKm: candidate?.distanceKm == null
-          ? null
-          : Number(candidate.distanceKm),
-      })),
-    );
-
-    if (previousSerialized !== nextSerialized) {
-      leg.partnerCandidates = nextCandidates;
-      changed = true;
-    }
+  for (const result of legResults) {
+    if (!result) continue;
+    result.leg.partnerCandidates = result.nextCandidates;
+    changed = true;
   }
 
   return changed;
@@ -3542,49 +3552,55 @@ export async function createOrder(userId, dto) {
     // Audit can still happen here or via FinanceService events
   }
 
-  // Realtime + push notifications. Customer and restaurant notifications run in
-  // separate try/catch blocks - a failure notifying the customer (e.g. branding
-  // lookup) must never silently prevent the restaurant's new-order popup, which
-  // previously shared one catch-all with no logging.
-  try {
-    const branding = await getGlobalBranding();
-    // Notify customer. For online payments, order is created but awaits payment confirmation.
-    const isAwaitingOnlinePayment =
-      String(order.payment?.method || "").toLowerCase() === "cashfree" &&
-      String(order.payment?.status || "").toLowerCase() !== "paid";
-    await notifyOwnersSafely([{ ownerType: "USER", ownerId: userId }], {
-      title: isAwaitingOnlinePayment
-        ? "Complete Payment to Confirm Order"
-        : isScheduledOrder
-          ? "Scheduled Order Confirmed!"
-          : "Order Confirmed!",
-      body: isAwaitingOnlinePayment
-        ? `Order #${orderId} is created. Please complete payment to send it to ${primaryRestaurant?.sourceName || "the restaurant"}.`
-        : isScheduledOrder
-          ? `Your order #${orderId} is scheduled for ${new Date(resolvedScheduledAt).toLocaleString()}. We'll notify the restaurant closer to the time.`
-          : `Your order #${orderId} from ${primaryRestaurant?.sourceName || "the restaurant"} has been placed successfully.`,
-      image: branding.image,
-      data: {
-        type: isAwaitingOnlinePayment
-          ? "order_created_pending_payment"
+  // Realtime + push notifications. Fire-and-forget (not awaited): FCM pushes are
+  // outbound HTTPS calls that must never hold up the HTTP response to the client.
+  // Customer and restaurant notifications run in separate try/catch blocks - a
+  // failure notifying the customer (e.g. branding lookup) must never silently
+  // prevent the restaurant's new-order popup, which previously shared one
+  // catch-all with no logging.
+  (async () => {
+    try {
+      const branding = await getGlobalBranding();
+      // Notify customer. For online payments, order is created but awaits payment confirmation.
+      const isAwaitingOnlinePayment =
+        String(order.payment?.method || "").toLowerCase() === "cashfree" &&
+        String(order.payment?.status || "").toLowerCase() !== "paid";
+      await notifyOwnersSafely([{ ownerType: "USER", ownerId: userId }], {
+        title: isAwaitingOnlinePayment
+          ? "Complete Payment to Confirm Order"
           : isScheduledOrder
-            ? "schedule_confirmed"
-            : "order_created",
-        orderId: String(orderId),
-        orderMongoId: order._id?.toString?.() || "",
-        link: `/food/user/orders/${order._id?.toString?.() || ""}`,
-      },
-    });
-  } catch (err) {
-    logger.error(`Customer order-confirmed notification failed for order ${orderId}: ${err?.message || err}`);
-  }
+            ? "Scheduled Order Confirmed!"
+            : "Order Confirmed!",
+        body: isAwaitingOnlinePayment
+          ? `Order #${orderId} is created. Please complete payment to send it to ${primaryRestaurant?.sourceName || "the restaurant"}.`
+          : isScheduledOrder
+            ? `Your order #${orderId} is scheduled for ${new Date(resolvedScheduledAt).toLocaleString()}. We'll notify the restaurant closer to the time.`
+            : `Your order #${orderId} from ${primaryRestaurant?.sourceName || "the restaurant"} has been placed successfully.`,
+        image: branding.image,
+        data: {
+          type: isAwaitingOnlinePayment
+            ? "order_created_pending_payment"
+            : isScheduledOrder
+              ? "schedule_confirmed"
+              : "order_created",
+          orderId: String(orderId),
+          orderMongoId: order._id?.toString?.() || "",
+          link: `/food/user/orders/${order._id?.toString?.() || ""}`,
+        },
+      });
+    } catch (err) {
+      logger.error(`Customer order-confirmed notification failed for order ${orderId}: ${err?.message || err}`);
+    }
+  })();
 
-  try {
-    // Restaurant gets new-order request only when payment flow is eligible (not while scheduled).
-    await notifyRestaurantNewOrder(order);
-  } catch (err) {
-    logger.error(`notifyRestaurantNewOrder threw for order ${orderId}: ${err?.message || err}`);
-  }
+  (async () => {
+    try {
+      // Restaurant gets new-order request only when payment flow is eligible (not while scheduled).
+      await notifyRestaurantNewOrder(order);
+    } catch (err) {
+      logger.error(`notifyRestaurantNewOrder threw for order ${orderId}: ${err?.message || err}`);
+    }
+  })();
 
   // PRIMARY BullMQ enqueue must NOT be swallowed by notification catch above.
   if (order.orderStatus === "scheduled" && order.scheduledAt) {

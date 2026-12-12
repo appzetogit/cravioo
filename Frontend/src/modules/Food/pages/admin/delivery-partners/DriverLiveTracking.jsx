@@ -149,7 +149,10 @@ export default function DriverLiveTracking() {
         })
         .catch(() => {})
     load()
-    const t = setInterval(load, 15000)
+    const t = setInterval(() => {
+      if (document.hidden) return
+      load()
+    }, 15000)
     return () => {
       cancelled = true
       clearInterval(t)
@@ -171,7 +174,10 @@ export default function DriverLiveTracking() {
       }
     }
     load(true)
-    const t = setInterval(() => load(false), ORDERS_REFRESH_MS)
+    const t = setInterval(() => {
+      if (document.hidden) return
+      load(false)
+    }, ORDERS_REFRESH_MS)
     return () => {
       cancelled = true
       clearInterval(t)
